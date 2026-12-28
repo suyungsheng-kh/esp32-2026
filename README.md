@@ -62,7 +62,7 @@
 | `index.html` | 前導課程、G/V/S 接線與安全闖關 | 否 |
 | `day-1.html`～`day-3.html` | 三天的教學頁與互動模擬 | 否 |
 | `day-n.html` | 雲端資料庫延伸課 | 否 |
-| `circuit.html` | React 單檔接線練習器與挑戰關 | 否 |
+| [接線練習器](circuit.html) | 2D／3D 自由接線與 10 個挑戰關，搭配 `wiring-3d.js` 和 `wiring-3d.css` | 否 |
 | `pre-power-check.html` | 上電前小組互相檢核卡 | 否 |
 | `debug-passport.html` | 除錯闖關護照與徽章 | 否 |
 | `daily-reflection.html` | 每日三分鐘回饋單；依 `?day=1`、`?day=2`、`?day=3` 切換 | 否 |
@@ -84,6 +84,19 @@
 4. 首頁「教師管理」會開啟 `teacher.html`；學生從「程式評測」進入 `student.html`。
 
 請透過 HTTP／HTTPS 使用網站。專題設計單會在 Day 3 的浮動視窗中載入，回饋與除錯護照保存在目前瀏覽器。
+
+### 立體接線練習
+
+開啟 [接線練習器](https://suyungsheng-kh.github.io/esp32-2026/circuit.html#3d)，在「自由沙盒」加入模組，或選「關卡挑戰」。同一頁切換 2D 和 3D 會保留已接線材、感測器數值與過關結果。重新整理網頁會清空練習。
+
+- 拖曳桌面旋轉視角，右鍵拖曳平移，滑鼠滾輪縮放。觸控螢幕可用雙指平移或縮放。點「俯視」查看腳位，點「全景」找回整張桌面。
+- 點選模組腳位與擴充板排針，或直接從一端拖到另一端。點線身可拆線。重接已占用的腳位會取代原線。
+- 小螢幕可用「模組與關卡」展開清單。在下方選模組與腳位，再按「選排針」指定 GPIO 和 G、V、S。接好後按「檢查接線邏輯」。
+- 試玩 Day 2「停車場閘門」時，接妥 LCD、超音波與伺服馬達後，選超音波模組，把距離調到 5 cm，觀察閘門角度與 LCD。
+
+3D 模型依本課程排針配置繪製，外觀及比例為教學示意。模擬只檢查課程接線規則，實作前仍需核對手上板子的型號、腳位與電壓。
+
+自行架站時請將 `circuit.html`、`wiring-3d.css`、`wiring-3d.js` 放在同一層。網頁沿用線上 React 等資源，切換 3D 時另載入 Three.js。若無法載入 Three.js 或裝置缺少 WebGL 2，頁面會保留已完成的接線並切回 2D。
 
 ## 15 分鐘設定檢查表（首次啟用 AI 自評）
 
@@ -150,7 +163,7 @@ window.XMLGRADER_SETTINGS = Object.freeze({
 
 ### GitHub Pages
 
-1. 將課程 HTML、`teacher.html`、`student.html`、`grader-settings.js` 與文件上傳 repository。
+1. 將課程 HTML、`wiring-3d.js`、`wiring-3d.css`、`teacher.html`、`student.html`、`grader-settings.js` 與文件上傳 repository。
 2. **Settings → Pages** 選擇從分支發布，指定根目錄。
 3. 待網址建立後，開啟 `https://<帳號>.github.io/<repository>/`。
 4. 確認課程頁、設計單、教師登入與學生自評入口可開啟。

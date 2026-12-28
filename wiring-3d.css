@@ -1,0 +1,84 @@
+.wiring-app {height:100dvh}
+.wiring-app button:focus-visible,.bench-host canvas:focus-visible {outline:3px solid #1487ec;outline-offset:2px}
+.wiring-app header {flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.bench-switch,.bench-tools,.bench-pins,.bench-mobile {display:flex;gap:4px;align-items:center}
+.bench-switch {background:#e9eef5;padding:4px;border-radius:12px}
+.bench-switch button,.bench-menu,.bench-mobile button {font-size:14px;font-weight:650;padding:7px 16px;border-radius:9px}
+.bench-switch button[aria-pressed=true],.bench-action,.bench-mobile button:last-child {background:#0875e1;color:white;box-shadow:0 2px 6px #104e8d22}
+.wiring-note {background:#fffaed;border-block:1px solid #f4e6bf;color:#92520a;text-align:center;font-size:13px;padding:7px 10px}
+.bench-menu,.bench-mobile,.bench-mask {display:none}
+.bench-notices:empty {display:none}
+.bench-notices {max-height:32%;overflow:auto;padding:8px 10px;flex-shrink:0}
+.bench-notices>div {padding:10px 15px;gap:6px;box-shadow:none;max-width:none;border-radius:12px;animation:none}
+.in-2d .bench-notices {position:absolute;top:0;width:100%;z-index:35;max-height:150px}
+.in-2d .wiring-body aside {position:sticky;left:0;top:0;z-index:40}
+.in-2d #workspace-container {min-height:760px}
+.in-2d #workspace-container>div:not(.absolute) {max-height:calc(100dvh - 230px);min-height:240px}
+.in-2d #workspace-container>div.sticky {max-height:none}
+.in-2d .bench-notices h3 {display:none}
+.in-2d .bench-notices:has(.grid) h3 {display:block}
+.bench {display:flex;flex:1;min-height:0;flex-direction:column;color:#233a53;font-size:13px}
+.bench-host {position:relative;flex:1;min-height:0;overflow:hidden;isolation:isolate;background:radial-gradient(ellipse at 45% 35%,#f7fafc,#e0e9f2)}
+.bench-host canvas {width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+.bench-host canvas:active {cursor:grabbing}
+.bench-bar,.bench-panel {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;background:#fff;flex-wrap:wrap;z-index:1;box-shadow:0 2px 9px #334e6810}
+.bench-panel {justify-content:flex-start;border-top:1px solid #d8e2ef;max-height:30%;overflow:auto}
+.bench-bar button,.bench-panel button,.bench-menu,.bench-mobile button:first-child {padding:6px 11px;border:1px solid #d4dfed;border-radius:8px;font-weight:600}
+.bench-bar button:hover,.bench-pins button:hover,.bench-menu {background:#eef6ff;color:#0763bd}
+.bench-status b {color:#086ed1;font-size:15px}
+.bench-status button {color:#075bb1;background:#e6f3ff}
+.bench-info {display:grid;gap:4px}
+.bench-info select {font-size:14px;font-weight:bold;max-width:230px}
+.bench-info span {font-size:12px;color:#43637e}
+.pin-picker {display:flex;gap:4px;align-items:center}
+.pin-picker select {border:1px solid #d4dfed;border-radius:8px;padding:6px;color:#075bb1;font-weight:600}
+.pin-picker button {min-width:34px;background:#f1f7ff;color:#075bb1}
+.pin-picker button:hover {background:#d9efff}
+.bench-panel label {white-space:nowrap}
+.bench-pins {flex-wrap:wrap}
+.bench-pins button[aria-pressed=true] {background:#d9efff;border-color:#0980e6}
+.bench-pins i {display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;box-shadow:inset 0 0 0 1px #0002}
+.bench-remove {color:#bd3141;margin-left:auto}
+.bench-help {font-size:12px;background:#edf3f9;text-align:center;padding:6px;color:#435c77}
+.bench-panel input {vertical-align:middle}
+.bench-panel code {background:#deefcc;color:#24431f;padding:4px 10px;border-radius:6px}
+.bench-loading,.bench-tip,.bench-tag {position:absolute;pointer-events:none;white-space:nowrap;border-radius:8px;padding:5px 9px;box-shadow:0 2px 9px #183d5617;z-index:1}
+.bench-tag {background:#ffffffed;border:1px solid #d1dce8;font-size:12px;font-weight:600;transform:translate(-50%,0)}
+.bench-tag.selected {border-color:#228bee;color:#095ba9}
+.bench-tip,.bench-loading {background:#112b44;color:white;font-weight:600;z-index:2}
+.bench-loading {top:45%;left:50%;transform:translate(-50%,-50%)}
+.bench-target {pointer-events:none;position:absolute;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 3px #168bfa,0 0 12px 4px #2192ef88;transform:translate(-50%,-50%);width:17px;height:17px}
+.bench-target.chosen {box-shadow:0 0 0 3px #ffab00,0 0 9px 6px #ffb90580}
+.bench-host svg {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+@media(max-width:960px){
+ .wiring-app header {gap:5px;padding:7px 10px}
+ .wiring-app header>div:first-child {width:100%;justify-content:space-between}
+ .wiring-app header h1 {font-size:14px;white-space:normal}
+ .wiring-body aside {display:none;position:sticky;left:0;top:0;max-width:88%;z-index:45}
+ .wiring-body aside.show-menu,.in-2d .wiring-body aside.show-menu {display:flex;position:absolute;inset:0 auto 0 0;z-index:45}
+ .bench-menu,.bench-mask {display:block}
+ .bench-mask {position:absolute;inset:0;z-index:40;background:#102b4755}
+ .wiring-body:has(.show-menu) {overflow:hidden}
+ .bench-mobile {display:flex;justify-content:space-between;padding:6px 10px;background:white}
+ .bench-switch button,.bench-mobile button,.bench-menu {padding:5px 12px;font-size:13px}
+ .bench-bar,.bench-panel {padding:6px 8px;gap:5px;font-size:12px}
+ .bench-info {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+ .bench-info select {max-width:160px}
+ .bench-panel button,.bench-bar button {padding:6px 8px}
+ .bench-panel {max-height:34%;align-content:start}
+ .bench-status button {max-width:154px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;vertical-align:middle}
+ .bench-pins {width:100%}
+ .bench-action {touch-action:none}
+ .bench-help,.wiring-note {font-size:11px;padding:4px 8px}
+ .bench-tag {font-size:10px;padding:2px 5px}
+ .bench-notices>div {padding:5px 8px}
+ .bench-notices h3 {display:none}
+}
+@media(max-height:520px){
+ .wiring-note,.bench-help {display:none}
+ .wiring-app header>div:first-child {width:auto}
+ .wiring-app header a {display:none}
+ .wiring-app header {padding:2px 6px}
+ .bench-bar,.bench-panel {padding:3px 8px}
+ .bench-notices {max-height:20%}
+}

@@ -44,6 +44,8 @@
 
   <!-- 載入 Babel -->
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="wiring-3d.js"></script>
+  <link rel="stylesheet" href="wiring-3d.css">
 
   <style>
     .custom-scrollbar::-webkit-scrollbar { width: 5px; height: 5px; }
@@ -521,7 +523,114 @@
       { id: 'IO15', label: '15', type: 'io' }
     ];
 
+    // A second way to select the same pins, useful on small screens and with a keyboard.
+    function PinPicker({pinClick}) {
+      const [row, setRow] = useState('');
+      const selected = [...LEFT_PINS,...RIGHT_PINS].find(p=>p.id===row);
+      return <div className="pin-picker">
+        <select aria-label="選擇擴充板排針" value={row} onChange={e=>setRow(e.target.value)}>
+          <option value="">選排針</option>
+          {[LEFT_PINS,RIGHT_PINS].map((rows,i)=><optgroup key={i} label={i?'右側':'左側'}>
+            {rows.map(p=><option key={p.id} disabled={p.disabled} value={p.id}>{p.type==='io'?p.id:p.label}</option>)}
+          </optgroup>)}
+          <option value="I2C_1">I²C</option>
+        </select>
+        {row && (row==='I2C_1'?['22','21','V','G']:selected.type==='io'?['G','V','S']:['S']).map(k=>
+          <button key={k} onClick={()=>pinClick('shield',row+'_'+k)}>{selected && selected.type!=='io'?selected.label:k}</button>
+        )}
+      </div>
+    }
+
+    function Bench3D(props) {
+      const host = useRef(null);
+      const bench = useRef(null);
+      const latest = useRef(props);
+      const [loading, setLoading] = useState(true);
+      React.useLayoutEffect(() => {
+        latest.current = props;
+        bench.current?.update(props);
+      });
+      useEffect(() => {
+        let mounted = true;
+        const fail = () => { if (mounted) latest.current.onFailure(); };
+        const timer = setTimeout(fail, 18000);
+        Promise.resolve().then(() => window.createWiringBench(host.current, LEFT_PINS, RIGHT_PINS, fail))
+          .then(view => {
+            clearTimeout(timer);
+            if (!mounted) return view?.dispose();
+            bench.current = view;
+            view.update(latest.current);
+            setLoading(false);
+          }).catch(fail);
+        return () => {
+          mounted = false;
+          clearTimeout(timer);
+          bench.current?.dispose();
+        };
+      }, []);
+      const { modules, current, active, connections, interactions, simulate, interact, select, pinClick, remove, cancel } = props;
+      const state = current && simulate[current.instanceId];
+      const sensory = current?.sensor;
+      const value = sensory && (interactions[current.instanceId] ?? sensory.default);
+      const selectedName = active?.type === 'module' ? modules.find(m=>m.instanceId===active.moduleId)?.name : '擴充板';
+      const wired = current?.validate(connections.filter(c=>c.moduleId===current.instanceId)).success;
+      return <div className="bench">
+        <div className="bench-bar">
+          <div className="bench-status" role="status">
+            {active ? <button onClick={cancel} title="取消選取">{selectedName} · {active.id}　×</button>
+              : modules.length ? <span>已接 <b>{connections.length} / {modules.reduce((n,m)=>n+m.pins.length,0)}</b> 條線</span>
+              : <span>先從清單加入模組或選擇關卡</span>}
+          </div>
+          <div className="bench-tools">
+            {[['iso','立體'],['top','俯視'],['reset','全景'],['out','−'],['in','＋']].map(([key,title])=>
+              <button key={key} aria-label={key==='in'?'放大':key==='out'?'縮小':title} onClick={()=>bench.current?.camera(key)}>{title}</button>)}
+          </div>
+        </div>
+        <div ref={host} className="bench-host" aria-label="ESP32 立體接線工作區">
+          {loading && <div className="bench-loading">正在載入立體工作桌…</div>}
+        </div>
+        <div className="bench-help">拖曳空白處旋轉 · 右鍵或雙指平移 · 滾輪或雙指縮放 · 點兩端或拖曳接線 · 點線拆除</div>
+        {current && <div className="bench-panel">
+          <div className="bench-info">
+            <select aria-label="目前模組" value={current.instanceId} onChange={e=>select(e.target.value)}>
+              {modules.map(m=><option key={m.instanceId} value={m.instanceId}>{m.name}</option>)}
+            </select>
+            <span>{current.desc}</span>
+          </div>
+          <div className="bench-pins">
+            {current.pins.map(pin=>{
+              const wire = connections.find(c=>c.moduleId===current.instanceId && c.modulePin===pin.id);
+              return <button key={pin.id} onClick={()=>pinClick('module',pin.id,pin.color,current.instanceId)}
+                aria-pressed={active?.moduleId===current.instanceId && active.id===pin.id}>
+                <i style={{background:pin.color}} />{pin.id}{pin.colorName} {wire && '→ '+wire.shieldPin.replace('I2C_1_', 'I²C ').replace('_',' ')}</button>
+            })}
+          </div>
+          <PinPicker pinClick={pinClick}/>
+          {wired && sensory && <label>{value}{sensory.unit} <input aria-label="感測器數值" type="range" min={sensory.min} max={sensory.max} value={value} onChange={e=>interact(current.instanceId,e.target.value)}/></label>}
+          {wired && (current.id.startsWith('btn_') || current.id==='buzzer') &&
+            <button className="bench-action" onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);interact(current.instanceId,true)}} onLostPointerCapture={()=>interact(current.instanceId,false)}
+            onKeyDown={e=>{if(e.key===' ')interact(current.instanceId,true)}} onKeyUp={()=>interact(current.instanceId,false)} onBlur={()=>interact(current.instanceId,false)}>按住測試</button>}
+          {wired && current.id==='ws2812' && <button className="bench-action" onClick={()=>interact(current.instanceId,true,'ws2812_trigger')}>啟動輪盤</button>}
+          {wired && current.id==='servo' && <b>{state?.angle}°</b>}
+          {state?.line1 && <code>{state.line1}<br/>{state.line2}</code>}
+          {remove && <button className="bench-remove" aria-label="移除目前模組" title="移除目前模組" onClick={()=>remove(current.instanceId)}>移除</button>}
+        </div>}
+      </div>
+    }
+
     function App() {
+      const [is3D, set3D] = useState(location.hash==='#3d');
+      const [viewError, setViewError] = useState(false);
+      const [selected, select] = useState(null);
+      const [menuOpen, setMenuOpen] = useState(false);
+      const [positions, setPositions] = useState({});
+      const switchView = useCallback(enabled=>{
+        setInteractions(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>!id.startsWith('btn_') && !id.startsWith('buzzer_'))));
+        setActivePin(null);
+        setMenuOpen(false);
+        setViewError(false);
+        set3D(enabled);
+      }, []);
       const [appMode, setAppMode] = useState('sandbox');
       const [activeChallenge, setActiveChallenge] = useState(null);
       const [challengeSuccess, setChallengeSuccess] = useState(false);
@@ -709,7 +818,7 @@
         window.addEventListener('resize', updateCoords);
         const timer = setTimeout(updateCoords, 50);
         return () => { window.removeEventListener('resize', updateCoords); clearTimeout(timer); };
-      }, [updateCoords]);
+      }, [updateCoords, is3D]);
 
       useEffect(() => {
         if (appMode === 'challenge' && activeChallenge) loadChallenge(activeChallenge);
@@ -723,6 +832,7 @@
       };
 
       const loadChallenge = (level) => {
+        setMenuOpen(false); select(null); setPositions({}); setInteractions({}); setWs2812Angles({});
         setConnections([]); setFeedbacks(null); setActivePin(null); setChallengeSuccess(false); setActiveChallenge(level);
         let mods = level.setup();
         
@@ -745,6 +855,7 @@
         if (workspaceModules.some(m => m.id === taskTemplate.id)) return;
 
         const newId = `${taskTemplate.id}_${Date.now()}`;
+        select(newId); setMenuOpen(false);
         let newPins = taskTemplate.pins.map(p => ({ ...p }));
         if (randomColorMode) {
           const randomSet = WIRE_SETS[Math.floor(Math.random() * WIRE_SETS.length)];
@@ -788,13 +899,15 @@
           const modPin = activePin.type === 'module' ? activePin : { id: pinId, moduleId, color };
           const shPin = activePin.type === 'shield' ? activePin : { id: pinId, color };
 
-          const newConns = connections.filter(
-            c => !(c.moduleId === modPin.moduleId && c.modulePin === modPin.id) && c.shieldPin !== shPin.id
-          );
-
-          setConnections([...newConns, { id: `${modPin.moduleId}-${modPin.id}-${shPin.id}`, moduleId: modPin.moduleId, modulePin: modPin.id, shieldPin: shPin.id, color: activePin.type === 'module' ? activePin.color : color }]);
-          setActivePin(null);
+          connectPins(modPin,shPin);
         }
+      };
+
+      const connectPins = (modPin,shPin) => {
+        setConnections(prev=>[...prev.filter(c=>
+          !(c.moduleId===modPin.moduleId && c.modulePin===modPin.id) && c.shieldPin!==shPin.id
+        ), {id:modPin.moduleId+'-'+modPin.id+'-'+shPin.id,moduleId:modPin.moduleId,modulePin:modPin.id,shieldPin:shPin.id,color:modPin.color}]);
+        setActivePin(null); setFeedbacks(null); setChallengeSuccess(false);
       };
 
       const removeConnection = (id) => {
@@ -1048,8 +1161,13 @@
         </div>
       );
 
+      const current = workspaceModules.find(m=>m.instanceId===selected) || workspaceModules[0];
+      const clearBoard = () => {
+        if (appMode === 'sandbox') { setWorkspaceModules([]); setPositions({}); }
+        setConnections([]); setFeedbacks(null); setActivePin(null); setChallengeSuccess(false); setMenuOpen(false);
+      };
       return (
-        <div className="h-screen w-full bg-ios-bg text-ios-text font-sans flex flex-col overflow-hidden">
+        <div className={'wiring-app h-screen w-full bg-ios-bg text-ios-text font-sans flex flex-col overflow-hidden '+(is3D?'in-3d':'in-2d')}>
           
           <header className="bg-ios-card/80 backdrop-blur-xl px-4 sm:px-6 py-3 sm:py-4 flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center shrink-0 z-30">
             <div className="flex flex-wrap items-center gap-2">
@@ -1063,28 +1181,31 @@
                 <i className="fa-solid fa-house"></i> 回到課程首頁
               </a>
             </div>
-            <div className="text-[12px] sm:text-[13px] font-medium text-ios-gray flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-ios-green animate-pulse"></span>
-              模擬引擎啟動中：接線正確後即可點擊元件互動！
+            <button className="bench-menu" aria-expanded={menuOpen} onClick={()=>{
+              const body=document.querySelector('.wiring-body');
+              body.scrollTo(0,0);
+              setMenuOpen(!menuOpen);
+            }}>{menuOpen?'收起清單':'模組與關卡'}</button>
+            <div className="bench-switch" role="group" aria-label="工作區視圖">
+              <button aria-pressed={!is3D} onClick={()=>switchView(false)}>2D 平面</button>
+              <button aria-pressed={is3D} onClick={()=>switchView(true)}>3D 立體</button>
             </div>
           </header>
 
-          <div className="bg-[#FFF8E1] border-y border-[#FFECB3] px-4 sm:px-6 py-2 flex items-center justify-center gap-2 text-[#F57F17] shrink-0 z-20 shadow-sm relative text-center">
-             <i className="fa-solid fa-lightbulb"></i>
-             <span className="font-bold text-[13px] tracking-wide">📌 提醒：所有模組皆需將 VCC 與 GND 接至擴充板同一排的 V 與 G 孔位，才能正常通電運作！</span>
+          <div className="wiring-note">
+            {viewError ? '無法啟動 3D，已保留接線並切回 2D。請確認網路與 WebGL 2 支援。' :
+             '接線練習請依模組標示辨識 G、V、S，實體接線前請核對板型、方向與電壓。'}
           </div>
-
-          <div className="flex flex-1 overflow-x-auto lg:overflow-hidden relative">
-            
-            <aside className="w-[280px] sm:w-[300px] bg-ios-bg border-r border-ios-grayLight flex flex-col z-20 shrink-0 h-full">
+          <div className="wiring-body flex flex-1 min-h-0 overflow-auto relative">
+            <aside className={'w-[280px] sm:w-[300px] bg-ios-bg border-r border-ios-grayLight flex flex-col z-20 shrink-0 h-full '+(menuOpen?'show-menu':'')}>
               
               <div className="mx-4 mt-6 p-1 bg-ios-grayLight rounded-[10px] flex shadow-inner shrink-0">
                 <button 
-                  onClick={() => { setAppMode('sandbox'); setWorkspaceModules([]); setConnections([]); setFeedbacks(null); setChallengeSuccess(false); setActiveChallenge(null); }}
+                  onClick={() => { if(appMode==='sandbox')return; setActivePin(null); setPositions({}); setAppMode('sandbox'); setWorkspaceModules([]); setConnections([]); setFeedbacks(null); setChallengeSuccess(false); setActiveChallenge(null); }}
                   className={`flex-1 py-1.5 text-[13px] font-semibold rounded-[8px] transition-all ${appMode === 'sandbox' ? 'bg-white shadow-sm text-ios-text' : 'text-ios-gray hover:text-ios-text'}`}
                 >自由沙盒</button>
                 <button 
-                  onClick={() => { setAppMode('challenge'); setWorkspaceModules([]); setConnections([]); setFeedbacks(null); setChallengeSuccess(false); }}
+                  onClick={() => { if(appMode==='challenge')return; setActivePin(null); setPositions({}); setAppMode('challenge'); setWorkspaceModules([]); setConnections([]); setFeedbacks(null); setChallengeSuccess(false); }}
                   className={`flex-1 py-1.5 text-[13px] font-semibold rounded-[8px] transition-all ${appMode === 'challenge' ? 'bg-white shadow-sm text-ios-text' : 'text-ios-gray hover:text-ios-text'}`}
                 >關卡挑戰</button>
               </div>
@@ -1148,20 +1269,20 @@
               
               <div className="p-4 bg-ios-bg border-t border-ios-grayLight shrink-0 flex flex-col gap-3">
                 <button 
-                  onClick={() => { if (appMode === 'sandbox') setWorkspaceModules([]); setConnections([]); setFeedbacks(null); setActivePin(null); setChallengeSuccess(false); }}
+                  onClick={clearBoard}
                   className="w-full bg-ios-card text-ios-red font-medium py-3 rounded-xl transition-all active:bg-ios-grayLight border border-ios-grayLight shadow-sm"
                 >{appMode === 'sandbox' ? '清空工作區' : '重置所有連線'}</button>
                 <button 
-                  onClick={checkWiring}
+                  onClick={()=>{setMenuOpen(false);checkWiring()}}
                   disabled={workspaceModules.length === 0}
                   className="w-full bg-ios-blue disabled:bg-ios-blue/50 text-white font-semibold py-3 rounded-xl transition-all active:scale-[0.98] shadow-sm flex justify-center items-center gap-2"
                 ><i className="fa-solid fa-check"></i> 檢查接線邏輯</button>
               </div>
             </aside>
 
-            <main className="min-w-[940px] flex-1 flex flex-col relative h-full overflow-hidden bg-[#F2F2F7]">
-              
-              <div className="absolute top-0 w-full z-30 px-6 py-4 pointer-events-none flex flex-col items-center">
+            {menuOpen && <button aria-label="關閉清單" className="bench-mask" onClick={()=>setMenuOpen(false)}/>}
+            <main className={'flex-1 flex flex-col relative bg-[#F2F2F7] '+ (is3D?'min-w-0 overflow-hidden':'min-w-[1120px] min-h-[760px]')}>
+              <div className="bench-notices z-10 flex flex-col items-center" aria-live="polite">
                 {challengeSuccess && (
                   <div className="pointer-events-auto bg-[#E8F5E9] border border-[#A5D6A7] text-[#2E7D32] shadow-lg rounded-2xl w-full max-w-2xl p-4 flex items-center justify-center gap-3 animate-bounce">
                     <i className="fa-solid fa-trophy text-2xl text-[#FFB300]"></i>
@@ -1194,8 +1315,14 @@
                 )}
               </div>
 
-              <div 
-                id="workspace-container" ref={containerRef} 
+              {is3D ? <Bench3D modules={workspaceModules} current={current} active={activePin}
+                connections={connections} interactions={interactions} simulate={simulationState}
+                interact={handleInteraction} select={select} pinClick={handlePinClick} connect={connectPins} removeWire={removeConnection}
+                cancel={()=>setActivePin(null)} remove={appMode==='sandbox'?removeModule:null}
+                positions={positions} move={(id,x,z)=>setPositions(prev=>({...prev,[id]:[x,z]}))}
+                onFailure={()=>{switchView(false);setViewError(true)}} />
+              : <div
+                id="workspace-container" ref={containerRef}
                 className="flex-1 relative p-8 pt-20 pb-12 flex justify-center items-stretch gap-8 overflow-hidden"
                 onMouseMove={handleMouseMove} onMouseLeave={() => setActivePin(null)}
               >
@@ -1341,8 +1468,12 @@
                     {fixedRightModules.map(mod => renderModuleCard(mod))}
                   </div>
                 )}
-              </div>
+              </div>}
             </main>
+          </div>
+          <div className="bench-mobile">
+            <button onClick={clearBoard}>{appMode==='sandbox'?'清空工作區':'重置所有連線'}</button>
+            <button disabled={!workspaceModules.length} onClick={checkWiring}>檢查接線邏輯</button>
           </div>
         </div>
       );
