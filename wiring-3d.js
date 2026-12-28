@@ -552,6 +552,53 @@ window.createWiringBench = async function (host, left, right, onFailure) {
   const guide=document.createElementNS(svg.namespaceURI,'line');
   guide.setAttribute('stroke-width','3');guide.setAttribute('stroke-dasharray','7 4');
   svg.append(guide);host.append(canvas,svg);
+  // The lesson is projected from the same 3D pins as hit testing. Only the SVG
+  // stroke animates; no WebGL redraws or simulated wires are needed per frame.
+  const demo=document.createElementNS(svg.namespaceURI,'g');
+  demo.setAttribute('class','wire-demo');
+  demo.setAttribute('aria-hidden','true');
+  svg.prepend(demo);
+  function marker(tag,attrs){
+    const el=document.createElementNS(svg.namespaceURI,tag);
+    for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);
+    demo.append(el);
+    return el;
+  }
+  const rail=marker('path',{fill:'none',stroke:'#fff','stroke-width':6});
+  const track=marker('path',{fill:'none',stroke:'#145ca5','stroke-width':2,'stroke-dasharray':'5 5'});
+  const trail=marker('path',{fill:'none',stroke:'#0086ec','stroke-width':4,pathLength:100,'stroke-dasharray':'100 100'});
+  const ends=['#0764c1','#008066'].map(stroke=>marker('circle',{r:10,fill:'#ffffff44',stroke,'stroke-width':3}));
+  const head=marker('path',{fill:'none',stroke:'#ffb518','stroke-width':10,'stroke-linecap':'round',pathLength:100,'stroke-dasharray':'0 200'});
+  let motion=[];
+  function drawLesson(){
+    const step=props?.lesson?.step;
+    const start=step && pins.get(step.mod.instanceId+':'+step.pin);
+    const end=step && pins.get(step.target);
+    demo.style.display=start && end ? '' : 'none';
+    if(!start || !end)return;
+    const a=world(start),b=world(end);
+    const lift=V(0,clamp(a.distanceTo(b)*.4,3,8),0);
+    const curve=new T.CubicBezierCurve3(a,a.clone().add(lift),b.clone().add(lift),b);
+    const path=curve.getPoints(36).map((v,i)=>{
+      const p=project(v);
+      return (i?'L':'M')+p.x+' '+p.y;
+    }).join(' ');
+    for(const el of [rail,track,trail,head])el.setAttribute('d',path);
+    [start,end].forEach((pin,i)=>{
+      ends[i].setAttribute('cx',pin.point.x);
+      ends[i].setAttribute('cy',pin.point.y);
+    });
+  }
+  function replay(){
+    for(const animation of motion)animation.cancel();
+    motion=[];
+    if(!props.lesson?.step){demo.style.display='none';return}
+    fit(true);
+    if(props.paused)return;
+    const timing={duration:2600,iterations:Infinity,easing:'ease-in-out'};
+    motion=[trail.animate({strokeDashoffset:[100,0,0],offset:[0,.76,1]},timing),
+      head.animate({strokeDashoffset:[0,-100,-100],offset:[0,.76,1]},timing)];
+  }
   const ray=new T.Raycaster(), focus=V(0,0,0), planeY=new T.Plane(V(0,1,0),0);
   let width=0,height=0,scale=1,yaw=-.20,tilt=.53,zoom=1,props,drag,dead=false;
   const touches=new Map();
@@ -619,6 +666,7 @@ window.createWiringBench = async function (host, left, right, onFailure) {
       pin.point=project(world(pin));
       if(same(pin,props?.active)){chosen.hidden=false;place(chosen,pin.point)}
     }
+    drawLesson();
     for(const {group,tag,mod} of modules.values()){
       const pos=project(group.position);
       const bottom=Math.max(...[-4,4].flatMap(x=>[-2.65,2.65].map(z=>project(group.position.clone().add(V(x,0,z))).y)));
@@ -693,6 +741,11 @@ window.createWiringBench = async function (host, left, right, onFailure) {
     if(!props.active&&!drag?.pin)guide.setAttribute('stroke','none');
     if(changed)renderer.shadowMap.needsUpdate=true;
     if(layout)fit(true);else if(changed)render();
+    if(prev?.lesson?.step!==props.lesson?.step)replay();
+    else if(prev?.paused!==props.paused){
+      if(!motion.length && !props.paused)replay();
+      else for(const anim of motion)props.paused?anim.pause():anim.play();
+    }
   }
   function hit(p){
     let closest=null,dist=clamp(scale*.49,6,20);
@@ -850,7 +903,8 @@ window.createWiringBench = async function (host, left, right, onFailure) {
   for(const [name,fn] of Object.entries(listeners))canvas.addEventListener(name,fn,{passive:false});
   const resize=new ResizeObserver(()=>fit());
   resize.observe(host);
-  return {update,camera:adjust,dispose(){
+  return {update,camera:adjust,replay,dispose(){
+    for(const anim of motion)anim.cancel();
     dead=true;resize.disconnect();
     for(const [name,fn] of Object.entries(listeners))canvas.removeEventListener(name,fn);
     release(scene,true);
