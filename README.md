@@ -90,11 +90,14 @@
 開啟 [接線練習器](https://suyungsheng-kh.github.io/esp32-2026/circuit.html#3d)，在「自由沙盒」加入模組，或選「關卡挑戰」。同一頁切換 2D 和 3D 會保留已接線材、感測器數值與過關結果。重新整理網頁會清空練習。
 
 - 拖曳桌面旋轉視角，右鍵拖曳平移，滑鼠滾輪縮放。觸控螢幕可用雙指平移或縮放。點「俯視」查看腳位，點「全景」找回整張桌面。
+- 點選模組後按「特寫」，可近看排針、接頭和元件。工作桌上沒有模組時，「特寫」會對準擴充板。
 - 點選模組腳位與擴充板排針，或直接從一端拖到另一端。點線身可拆線。重接已占用的腳位會取代原線。
 - 小螢幕可用「模組與關卡」展開清單。在下方選模組與腳位，再按「選排針」指定 GPIO 和 G、V、S。接好後按「檢查接線邏輯」。
 - 試玩 Day 2「停車場閘門」時，接妥 LCD、超音波與伺服馬達後，選超音波模組，把距離調到 5 cm，觀察閘門角度與 LCD。
 
-3D 模型依本課程排針配置繪製，外觀及比例為教學示意。模擬只檢查課程接線規則，實作前仍需核對手上板子的型號、腳位與電壓。
+3D 模型依本課程排針配置繪製，外觀及比例為教學示意。擴充板上的 USB、圓形電源插座及跳線帽用於辨識外觀，沒有模擬供電與切換電壓。實作前仍需核對手上板子的型號、腳位與電壓。
+
+建模時參考了 [ESP32 30 針擴充板](https://gleanntronics.ie/en/products/esp32-devkit-v1-power-expansion-board-for-30-pin-boards-4866.html)、[常見感測模組](https://www.keyestudio.com/products/keyestudio-37-in-1-sensor-kit-upgrade-v30-gift-box-for-arduino-starter-kit-w-37-projects-tutorial-stem-kids-programing)、[SG90 伺服馬達](https://bestarduino.com/p1788/SG90-9G-micro-servo-motor--90-degree-.html)、[HC-SR04 探頭](https://blog.csdn.net/m0_62569287/article/details/128425048)及 [LCD 1602](https://www.robotics.org.za/W23991) 的實物照片。模型由程式繪製，操作時不會載入商品照。
 
 自行架站時請將 `circuit.html`、`wiring-3d.css`、`wiring-3d.js` 放在同一層。網頁沿用線上 React 等資源，切換 3D 時另載入 Three.js。若無法載入 Three.js 或裝置缺少 WebGL 2，頁面會保留已完成的接線並切回 2D。
 

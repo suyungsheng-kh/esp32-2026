@@ -64,7 +64,10 @@
  .bench-bar,.bench-panel {padding:6px 8px;gap:5px;font-size:12px}
  .bench-info {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
  .bench-info select {max-width:160px}
- .bench-panel button,.bench-bar button {padding:6px 8px}
+ .bench-panel button,.bench-bar button {padding:6px 7px}
+ .bench-tools {margin-left:auto}
+ .bench-status {font-size:11px}
+ .bench-status b {font-size:13px}
  .bench-panel {max-height:34%;align-content:start}
  .bench-status button {max-width:154px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;vertical-align:middle}
  .bench-pins {width:100%}

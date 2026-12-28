@@ -582,7 +582,7 @@
               : <span>先從清單加入模組或選擇關卡</span>}
           </div>
           <div className="bench-tools">
-            {[['iso','立體'],['top','俯視'],['reset','全景'],['out','−'],['in','＋']].map(([key,title])=>
+            {[['iso','立體'],['top','俯視'],['detail','特寫'],['reset','全景'],['out','−'],['in','＋']].map(([key,title])=>
               <button key={key} aria-label={key==='in'?'放大':key==='out'?'縮小':title} onClick={()=>bench.current?.camera(key)}>{title}</button>)}
           </div>
         </div>

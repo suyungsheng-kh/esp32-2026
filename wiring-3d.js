@@ -8,28 +8,61 @@ window.createWiringBench = async function (host, left, right, onFailure) {
   canvas.tabIndex = 0;
   canvas.setAttribute('aria-label','立體擴充板，方向鍵旋轉，加減鍵縮放，Esc 取消接線');
   const scene = new T.Scene(), camera = new T.OrthographicCamera(-1,1,1,-1,.1,350);
-  const light = new T.DirectionalLight(0xfff9ea,2.15);
+  const light = new T.DirectionalLight(0xfffaf1,1.82);
   light.position.set(-15,28,12);
-  scene.add(light,new T.HemisphereLight(0xf4faff,0x9cb4ce,1.95));
+  scene.add(light,new T.HemisphereLight(0xf4faff,0x9cb4ce,.86));
+  // A softbox reflection map makes the metal rims, solder and plastic caps readable at any angle.
+  const studio=document.createElement('canvas');
+  studio.width=512;studio.height=256;
+  const lighting=studio.getContext('2d');
+  const gradient=lighting.createLinearGradient(0,0,0,256);
+  for(const [at,c] of [[0,'#a5b2c5'],[.48,'#566371'],[.51,'#252731'],[1,'#c5c4c2']])gradient.addColorStop(at,c);
+  lighting.fillStyle=gradient;lighting.fillRect(0,0,512,256);
+  for(const x of [25,160,310,405]){
+    lighting.fillStyle='#fff';lighting.fillRect(x,25,x===160?95:34,95);
+    lighting.fillRect(x+3,154,16,43);
+  }
+  const environment=new T.CanvasTexture(studio);
+  environment.mapping=T.EquirectangularReflectionMapping;
+  environment.colorSpace=T.SRGBColorSpace;
+  scene.environment=environment;
+  scene.environmentIntensity=.89;
+  renderer.shadowMap.enabled=true;
+  renderer.shadowMap.type=T.PCFSoftShadowMap;
+  light.castShadow=true;
+  const shadowSize=Math.min(renderer.capabilities.maxTextureSize,innerWidth<800?1024:2048);
+  light.shadow.mapSize.set(shadowSize,shadowSize);
+  Object.assign(light.shadow.camera,{left:-26,right:26,top:24,bottom:-24,near:1,far:100});
+  light.shadow.camera.updateProjectionMatrix();
+  light.shadow.normalBias=.026;
+  light.shadow.bias=-.00025;
+  const floor=new T.Mesh(new T.PlaneGeometry(165,165),new T.ShadowMaterial({opacity:.21}));
+  floor.rotation.x=-Math.PI/2;floor.position.y=-.015;floor.receiveShadow=true;
+  renderer.shadowMap.autoUpdate=false;
+  scene.add(floor);
+  const keyLight=new T.DirectionalLight(0xc3dcff,.86);
+  keyLight.position.set(9,7,-11);scene.add(keyLight);
+
   const grid = new T.GridHelper(180,180,0xaac0d1,0xaac0d1);
   grid.material.transparent = true;
   grid.material.opacity = .28;
   grid.position.y = -.03;
   scene.add(grid);
   const V = (x,y,z)=>new T.Vector3(x,y,z);
-  const dark='#182535', silver='#beccd5', gold='#f0b74a', white='#f1f7ff', black='#111924';
+  const dark='#182535', silver='#e2e6e8', gold='#f0b74a', white='#f1f7ff', black='#111924';
   const boxGeo = new T.BoxGeometry(), discGeo = new T.CylinderGeometry(1,1,1,32);
   const plane = new T.PlaneGeometry(), materials = new Map();
   const shared=new Set();
   function paint(color) {
     if (!materials.has(color)) materials.set(color,new T.MeshStandardMaterial({
-      color,roughness:color===silver ? .36 : .64,metalness:[silver,gold].includes(color) ? .35 : .06
+      color,roughness:color===silver ? .29 : .49,metalness:[silver,gold].includes(color) ? .72 : .09
     }));
     shared.add(materials.get(color));
     return materials.get(color);
   }
   function mesh(parent,geo,mat,x,y,z,w=1,h=1,d=1) {
     const m = new T.Mesh(geo,typeof mat==='string'?paint(mat):mat);
+    m.castShadow=m.receiveShadow=geo!==plane;
     m.position.set(x,y,z);
     m.scale.set(w,h,d);
     parent.add(m);
@@ -58,16 +91,60 @@ window.createWiringBench = async function (host, left, right, onFailure) {
       ctx.fillText(txt,a/2,b*.53,a);
     },Math.round(72*w/h),72);
   }
-  function pcb(parent,w,d,color) {
-    decal(parent,.16,.01,.25,w*1.28,d*1.32,(ctx,a,b)=>{
-      ctx.shadowColor='#0b213f66';ctx.shadowBlur=13;ctx.fillStyle='#33557766';
-      ctx.fillRect(.11*a,.13*b,.78*a,.74*b);
-    },256,256);
-    box(parent,0,.22,0,w,.26,d,color);
-    for(const x of [-1,1]) for(const z of [-1,1]){
-      disc(parent,x*(w/2-.38),.37,z*(d/2-.38),.19,.04,gold);
-      disc(parent,x*(w/2-.38),.4,z*(d/2-.38),.115,.04,black);
+  // Rounded moulded cases and board outlines. Holes are cut through the laminate.
+  function slab(parent,x,y,z,w,h,d,r,color,holes=[],bevel=.035){
+    const shape=new T.Shape();
+    const a=w/2,b=d/2;
+    r=Math.min(a,b,r);
+    shape.moveTo(-a+r,-b);
+    shape.lineTo(a-r,-b);shape.quadraticCurveTo(a,-b,a,-b+r);
+    shape.lineTo(a,b-r);shape.quadraticCurveTo(a,b,a-r,b);
+    shape.lineTo(-a+r,b);shape.quadraticCurveTo(-a,b,-a,b-r);
+    shape.lineTo(-a,-b+r);shape.quadraticCurveTo(-a,-b,-a+r,-b);
+    for(const [cx,cz,radius] of holes){
+      const cut=new T.Path();
+      cut.absarc(cx,-cz,radius,0,Math.PI*2,true);
+      shape.holes.push(cut);
     }
+    const geo=new T.ExtrudeGeometry(shape,{depth:h-2*bevel,curveSegments:8,
+      bevelEnabled:true,bevelThickness:bevel,bevelSize:bevel,bevelSegments:2});
+    geo.rotateX(-Math.PI/2);
+    return mesh(parent,geo,color,x,y-h/2+bevel,z);
+  }
+  function rim(parent,x,y,z,r,t,color){
+    const m=mesh(parent,new T.TorusGeometry(r,t,8,40),color,x,y,z);
+    m.rotation.x=-Math.PI/2;
+    return m;
+  }
+  function hose(parent,points,r,color){
+    const path=new T.CatmullRomCurve3(points.map(p=>V(...p)));
+    return mesh(parent,new T.TubeGeometry(path,32,r,8),color,0,0,0);
+  }
+  function smd(parent,x,z,along=false,y=.35,color='#242428'){
+    const w=along ? .29:.68,d=along ? .68:.29;
+    box(parent,x,y+.07,z,w,.14,d,silver);
+    box(parent,x,y+.10,z,w*(along?1:.58),.15,d*(along ? .58:1),color);
+  }
+  function pcb(parent,w,d,color,holes,x=0,z=0){
+    decal(parent,x+.08,.012,z+.1,w*1.26,d*1.28,(ctx,a,b)=>{
+      ctx.shadowColor='#0c192e88';ctx.shadowBlur=11;ctx.fillStyle='#17273c68';
+      ctx.fillRect(.105*a,.11*b,.79*a,.78*b);
+    },256,256);
+    slab(parent,x,.235,z,w,.23,d,.22,color,holes,.021);
+    for(const [dx,dz,r] of holes)rim(parent,x+dx,.353,z+dz,r+.048,.051,silver);
+  }
+  const corners=(x,z,r)=>[-1,1].flatMap(i=>[-1,1].map(j=>[i*x,j*z,r]));
+  function screw(parent,x,y,z,r){
+    disc(parent,x,y,z,r,.1,silver);
+    for(const angle of [.55,2.12])box(parent,x,y+.052,z,1.46*r,.016,.22*r,black).rotation.y=angle;
+  }
+  function socket(parent,x,y,z,w,d){
+    slab(parent,x,y,z,w,.75,d,.13,silver);
+    const face=z+d/2;
+    box(parent,x,y,face+.04,w-.22,.49,.03,'#10141a');
+    box(parent,x,y+.05,face+.065,w*.64,.1,.04,'#97999b');
+    for(const i of [-1,1])box(parent,x+i*w*.26,y+.38,z+.08,.23,.016,.27,dark);
+    for(let i=-2;i<=2;i++)box(parent,x+i*.22,y-.28,z-d/2-.14,.106,.09,.27,gold);
   }
   // Reuse one draw call for repeated static parts such as the gold header posts.
   function batch(parent) {
@@ -81,6 +158,7 @@ window.createWiringBench = async function (host, left, right, onFailure) {
     for(const parts of sets.values()) if(parts.length>2) {
       const group=new T.InstancedMesh(parts[0].geometry,parts[0].material,parts.length);
       parts.forEach((m,i)=>{m.updateMatrix();group.setMatrixAt(i,m.matrix);parent.remove(m)});
+      group.castShadow=group.receiveShadow=true;
       parent.add(group);
     }
   }
@@ -89,74 +167,138 @@ window.createWiringBench = async function (host, left, right, onFailure) {
   const pins=new Map(), modules=new Map();
   function post(parent,x,z,id,color,mod=null,disabled=false) {
     const key=mod?mod.instanceId+':'+id:id;
-    box(parent,x,.57,z,.75,.44,.75,disabled?'#354352':color);
-    if(disabled) {box(parent,x,.8,z,.28,.03,.28,dark);return}
-    box(parent,x,1,z,.225,.55,.225,gold);
-    box(parent,x,1.28,z,.19,.035,.19,'#fff4b6');
-    pins.set(key,{key,id,color,parent,local:V(x,1.28,z),moduleId:mod?.instanceId,
+    const base=disabled?'#303138':mod?'#191c21':'#15181b';
+    box(parent,x,.6,z,.83,.51,.83,base);
+    if(disabled){box(parent,x,.86,z,.35,.02,.35,'#111419');return}
+    box(parent,x,.868,z,.51,.04,.51,color);
+    box(parent,x,1.21,z,.205,.77,.205,gold);
+    box(parent,x,1.625,z,.16,.06,.16,'#fff0bc');
+    pins.set(key,{key,id,color,parent,local:V(x,1.64,z),moduleId:mod?.instanceId,
       name:mod?mod.name+' · '+id:id.replace('I2C_1_','I²C · ').replace('_',' · ')});
   }
-  pcb(board,15.6,21.2,'#153446');
-  for (const side of [-1,1]) for(let i=0;i<13;i++){
-    const z=i*1.02-7.62;
-    box(board,side*3.06,.359,z,1.07,.014,.056,'#2f6070');
-    disc(board,side*3.05,.365,z,.089,.019,'#739296');
+  // 30-pin DevKit V1 carrier. Only the course connectors are interactive.
+  pcb(board,17.4,22.2,'#181a1c',[[-5,-10.37,.46],[5,-10.37,.46],[-8,7.48,.43],[8,7.48,.43]]);
+  const rowZ=i=>i*.934-8.31;
+  for (const side of [-1,1]) for(let i=0;i<15;i++){
+    const z=rowZ(i);
+    box(board,side*4.38,.36,z,1.45,.012,.048,'#41413f');
+    disc(board,side*4.38,.371,z,.07,.019,'#ad8858');
   }
-  label(board,'ESP32  /  SENSOR SHIELD',0,.37,-9.83,9,.68,'#ffcf61');
-  const pinColors={G:'#283240',V:'#db3944',S:'#087dc4'};
-  for (const [rows,side] of [[left,-1],[right,1]]) {
+  for(const side of [-1,1]){
+    for(let i=0;i<4;i++){
+      const x=side*(3.1+i*.18);
+      box(board,x,.361,6.62,.045,.01,1.25+i*.18,'#4b4840');
+      box(board,x+side*.33,.362,7.56+i*.09,.045,.01,.96,'#4b4840').rotation.y=side*.78;
+      disc(board,x+side*.66,.371,7.91+i*.09,.052,.025,'#b18f5c');
+    }
+  }
+  const pinColors={G:'#1e2229',V:'#ba3433',S:'#10659a'};
+  for(const [rows,side] of [[left,-1],[right,1]]){
+    const count=side===1?13:15;
+    for(const x of [4.45,7.29])box(board,side*x,.363,rowZ((count-1)/2),.035,.014,count*.934,white);
+    for(const z of [-8.85,rowZ(count-1)+.48])box(board,side*5.87,.363,z,2.85,.014,.035,white);
     for(const [col,letter] of ['G','V','S'].entries()){
-      label(board,letter,side*(3.65+col*1.04),.38,-8.78,.86,.78);
+      const x=side*(4.93+col*.935);
+      box(board,x,.37,-9.64,.87,.03,.8,pinColors[letter]);
+      label(board,letter,x,.4,-9.64,.82,.78);
     }
     rows.forEach((p,i)=>{
-      const z=i*1.02-7.62;
-      label(board,p.label,6.87*side,.38,z,1.32,.75,p.disabled?'#859ba8':white);
+      const z=rowZ(i);
+      label(board,p.label,7.93*side,.38,z,1.13,.76,p.disabled?'#859ba8':white);
       for(const [col,letter] of ['G','V','S'].entries()){
-        if(letter!=='S' && p.type!=='io')continue;
-        post(board,side*(3.65+col*1.04),z,p.id+'_'+letter,p.color||pinColors[letter],null,p.disabled);
+        if(letter!=='S'&&p.type!=='io')continue;
+        post(board,side*(4.93+col*.935),z,p.id+'_'+letter,p.color||pinColors[letter],null,p.disabled);
       }
     });
   }
-  label(board,'I2C',4.92,.38,6.03,2.2,.67,'#ffce68');
+  label(board,'I²C',4.63,.38,6.64,1.23,.56);
   ['22','21','V','G'].forEach((p,i)=>{
-    const x=3.44+i*1.04;
-    post(board,x,7.35,'I2C_1_'+p,pinColors[p]||pinColors.S);
-    label(board,p,x,.38,8.5,.99,.65);
+    const x=4.91+i*.92;
+    post(board,x,4.87,'I2C_1_'+p,pinColors[p]||pinColors.S);
+    label(board,p,x,.38,5.82,.88,.63);
   });
-  // Daughterboard, radio can, antenna traces, boot switches and USB connector.
-  box(board,0,.7,0,5.35,.64,17.5,black);
-  box(board,0,1.06,0,5.56,.21,17.5,'#24323c');
-  for(const side of [-1,1])for(let i=0;i<15;i++){
-    disc(board,side*2.51,1.19,i*1.05-7.47,.19,.08,gold);
-    box(board,side*2.51,1.26,i*1.05-7.47,.18,.15,.18,silver);
-  }
-  box(board,0,1.23,-5.08,4.28,.14,7.68,'#133935');
-  for(let i=0;i<7;i++){
-    box(board,-1.8+i*.58,1.32,-7.86,.1,.05,1.16,gold);
-    if(i<6)box(board,-1.51+i*.58,1.32,-7.86+(i%2?-.56:.56),.61,.05,.1,gold);
-  }
-  box(board,0,1.55,-4,4.15,.55,5.32,silver);
-  label(board,'ESP32',0,1.84,-4.6,3.33,1.05,'#435164');
-  label(board,'WROOM-32',0,1.84,-3.7,3.45,.61,'#445365');
-  label(board,'Wi-Fi  +  BT',0,1.84,-2.35,3.24,.43,'#445365');
-  for(let i=0;i<6;i++)for(const side of [-1,1]){
-    box(board,side*1.13,1.24,1.27+i*.36,.62,.15,.17,silver);
-    box(board,side*1.13,1.33,1.27+i*.36,.3,.08,.18,black);
-  }
-  box(board,0,1.37,2.16,1.66,.33,2.14,black);
-  label(board,'USB',0,1.55,2.16,1.27,.51);
+  // Stacked black sockets, through-hole solder fillets and castellated radio module.
   for(const side of [-1,1]){
-    box(board,side*1.69,1.32,6.37,.94,.32,1.12,silver);
-    disc(board,side*1.69,1.63,6.37,.33,.36,black);
-    label(board,side<0?'EN':'BOOT',side*1.69,1.18,5.28,1.23,.5);
+    box(board,3.62*side,.71,-1.65,.79,.78,14.13,black);
+    for(let i=0;i<15;i++){
+      const z=rowZ(i);
+      disc(board,side*3.6,1.33,z,.234,.058,gold);
+      disc(board,side*3.6,1.38,z,.188,.092,silver);
+      box(board,side*3.6,1.47,z,.155,.16,.155,'#a7abac');
+    }
   }
-  box(board,0,1.55,7.89,1.98,.8,2.21,silver);
-  box(board,0,1.55,9.01,1.62,.45,.04,black);
-  box(board,0,1.55,9.04,1.38,.08,.04,silver);
-  for(let i=0;i<3;i++)box(board,-4.75,.66,8.54+i*.3,2.55,.55,.22,black);
-  disc(board,-6.55,.63,8.87,.34,.54,silver);
-  disc(board,-6.55,.92,8.87,.27,.06,dark);
-  label(board,'GND   VCC   SIG',0,.38,9.77,5.8,.54);
+  slab(board,0,1.18,-1.81,8.02,.26,15.64,.34,'#182126',corners(3.48,7.31,.265),.018);
+  box(board,0,1.43,-6.02,5.74,.22,7.51,'#213830');
+  for(let i=0;i<9;i++){
+    box(board,-2.45+i*.58,1.555,-8.84,.104,.05,1.22,gold);
+    if(i<8)box(board,-2.16+i*.58,1.555,-8.84+(i%2?-.57:.57),.61,.05,.104,gold);
+  }
+  for(const side of [-1,1])for(let i=0;i<12;i++){
+    box(board,side*2.87,1.47,-7.54+i*.45,.4,.125,.18,silver);
+  }
+  slab(board,0,1.785,-5.08,5.3,.55,5.38,.2,silver,[],.09);
+  decal(board,0,2.067,-5.08,5.18,5.26,(ctx,w,h)=>{
+    const brushed=ctx.createLinearGradient(0,0,w,h);
+    for(const [stop,c] of [[0,'#67727a45'],[.35,'#ffffff70'],[.7,'#59647324'],[1,'#eff6ff48']])brushed.addColorStop(stop,c);
+    ctx.fillStyle=brushed;ctx.fillRect(0,0,w,h);
+    ctx.fillStyle='#fff2';
+    for(let y=0;y<h;y+=3)ctx.fillRect(0,y,w,1);
+  },384,384);
+  const etch='#38424b';
+  label(board,'ESPRESSIF',0,2.075,-6.85,3.21,.48,etch);
+  label(board,'ESP-WROOM-32',0,2.075,-5.88,4.53,.68,etch);
+  label(board,'WiFi  •  BT  •  BLE',0,2.075,-5.19,3.71,.4,etch);
+  label(board,'2.4 GHz',.95,2.075,-3.95,2.05,.46,etch);
+  // Decorative dot matrix on the shield, no serial number.
+  decal(board,-1.3,2.075,-3.77,1.31,1.31,ctx=>{
+    ctx.fillStyle=etch;
+    for(let i=0;i<15;i++)for(let j=0;j<15;j++)
+      if((i*17+j*7+i*j)%11<5)ctx.fillRect(i*6,j*6,6,6);
+  },90,90);
+  for(let i=-3;i<=3;i++)for(const side of [-1,1]){
+    box(board,side*1.04,1.41,.88+i*.23,.41,.14,.098,silver);
+    box(board,i*.23,1.41,.88+side*1.04,.098,.14,.41,silver);
+  }
+  slab(board,0,1.526,.88,1.82,.33,1.82,.06,'#202127');
+  label(board,'CP2102',0,1.71,.88,1.49,.36,'#aeb3b3');
+  for(const side of [-1,1]){
+    for(let i=0;i<5;i++)smd(board,side*(i%2===0?1.9:2.67),-1.4+i*.87,false,1.33,i%2===0?'#b69465':black);
+    box(board,side*2.47,1.56,4.18,1.18,.44,1.15,silver);
+    disc(board,side*2.47,1.87,4.18,.39,.32,'#18191d');
+    label(board,side<0?'EN':'BOOT',side*2.47,1.35,3.12,1.34,.49);
+    for(const z of [3.88,4.5])for(const dx of [-.65,.65])box(board,side*2.47+dx,1.39,z,.31,.12,.2,silver);
+  }
+  smd(board,-.66,-1.4,false,1.33,'#ff4436');
+  smd(board,.66,-1.4,false,1.33,'#3589e7');
+  socket(board,0,1.71,5.18,2.56,1.98);
+  // Power input hardware at the USB end of the carrier.
+  for(const x of [-2.36,2.36]){
+    box(board,x,.47,7.41,1.94,.24,1.92,black);
+    disc(board,x,1.37,7.41,.91,1.63,'#4c545a');
+    disc(board,x,2.19,7.41,.88,.08,silver);
+    rim(board,x,2.23,7.41,.83,.045,silver);
+    label(board,'47',x,2.24,7.17,.89,.54,black);
+    label(board,'35V',x,2.24,7.72,1.12,.51,black);
+  }
+  box(board,-1.21,.53,9.18,1.68,.31,1.76,silver);
+  box(board,-1.21,.79,9.37,1.76,.54,1.24,black);
+  label(board,'1117',-1.21,1.07,9.3,1.27,.46,'#b7bdc8');
+  for(let i=-1;i<=1;i++)box(board,-1.21+i*.62,.52,10.31,.23,.34,.75,silver);
+  for(const x of [-.57,.57])smd(board,x,7.57,true,.36);
+  socket(board,-5.03,.81,10.18,2.79,2.32);
+  socket(board,2.23,.82,10.29,2.41,2.1);
+  for(const x of [-5.99,-5.08,-4.17])box(board,x,.72,7.84,.87,.72,.86,black);
+  box(board,-5.99,1.28,7.84,.21,.89,.21,gold);
+  slab(board,-4.63,1.52,7.84,1.68,1.21,.85,.11,'#ffbe12');
+  box(board,-4.63,2.132,7.84,1.02,.03,.29,dark);
+  label(board,'5V  V  3V3',-5.06,.38,6.67,3.34,.59);
+  label(board,'PWR',-7.58,.38,9.18,1.37,.52);
+  smd(board,-7.58,10.07,true,.35,'#ff3c22');
+  box(board,6.26,1.35,9.34,2.85,2.05,3.64,'#16181e');
+  disc(board,6.26,1.76,10.39,1.43,3.04,'#191d21').rotation.x=Math.PI/2;
+  disc(board,6.26,1.76,11.94,1.07,.08,'#07080c').rotation.x=Math.PI/2;
+  disc(board,6.26,1.76,12,.34,.12,silver).rotation.x=Math.PI/2;
+  label(board,'DC IN',6.26,.38,6.78,2.1,.61);
   batch(board);
   function element(cls) {
     const el=document.createElement('div');
@@ -169,48 +311,97 @@ window.createWiringBench = async function (host, left, right, onFailure) {
     const id=mod.id, ink=colors[id.slice(-1)]||'#dee6f5';
     const record={group,mod,tag,side};
     modules.set(mod.instanceId,record);
-    pcb(group,8,5.22,side>0?'#086c64':'#15529a');
+    const bare=['servo','soil','water_temp','ws2812'].includes(id);
+    const display=id==='lcd1602_i2c',sonar=id==='ultrasonic';
+    const wide=display||sonar;
+    const width=wide?9.1:7.5,depth=display?4.48:sonar?4.84:mod.pins.length===4?5.2:4.78;
+    const subtitle={dht:'DHT11',buzzer:'BUZZER',photoresistor:'LIGHT',potentiometer:'ROTARY',
+      relay:'RELAY',led_rgb:'RGB'}[id] || (id.startsWith('led_')?'LED':'BUTTON');
+    if(!bare){
+      const holes=wide?corners(width/2-.32,depth/2-.32,.18):corners(2.27,depth/2-.42,.255);
+      pcb(group,width,depth,display?'#007566':sonar?'#0753a2':'#161a20',holes);
+      if(!wide){
+        label(group,subtitle,side*.31,.39,-depth/2+.39,2.89,.47,'#ffda69');
+        for(const i of [-1,1]){
+          smd(group,-side*1.12,i*.62,true,.35,i<0?'#bda373':'#272a2f');
+          disc(group,-side*.96,.37,i*1.5,.083,.04,gold);
+        }
+        for(let i=0;i<3;i++)box(group,-side*.85,.368,1.63+i*.14,1.22,.016,.035,'#504a31');
+      }
+    }
     tag.textContent=mod.name;
+    const headerX=-side*(wide?3.94:3.22);
+    if(bare)box(group,headerX,.27,0,1.03,.47,3.38,'#161a20');
     mod.pins.forEach((p,i)=>{
-      const z=(i-(mod.pins.length-1)/2)*1.1;
-      post(group,-3.25*side,z,p.id,p.color,mod);
-      label(group,p.id,-2.1*side,.38,z,1.26,.57);
+      const z=(i-(mod.pins.length-1)/2)*(wide? .91:1.04);
+      post(group,headerX,z,p.id,p.color,mod);
+      if(!bare)label(group,p.id,headerX+side*(wide ? .88:1.04),.39,z,wide ? .78:1.07,.54,wide?white:'#ffde71');
+      else label(group,p.id,headerX,.9,z+.31,.79,.26);
     });
     const part=new T.Group();
-    group.add(part);part.position.x=side*.97;
+    group.add(part);part.position.x=side*(wide ? .92:1.14);
     const block=(w,h,d,c,y=.35+h/2)=>box(part,0,y,0,w,h,d,c);
     const cap=(r,h,c,y=.35+h/2)=>disc(part,0,y,0,r,h,c);
-    const lamp=(x,z,c)=>disc(part,x,.54,z,.22,.29,new T.MeshStandardMaterial({color:c}));
+    const lamp=(x,z,c)=>disc(part,x,.54,z,.16,.26,new T.MeshStandardMaterial({color:c}));
+    function harness(end,colors){
+      colors.forEach((color,i)=>{
+        const dz=i-1;
+        hose(group,[[headerX,.41,dz*1.04],[headerX+side*.58,.36,dz*.97],
+          [headerX+side*1.2,.32,.77+dz*.49],[end[0]-side*.57,end[1],end[2]+dz*.23],
+          [end[0],end[1],end[2]+dz*.23]],.108,color);
+      });
+    }
     if(id.startsWith('led_')){
-      cap(1.19,.32,dark);
-      const mat=new T.MeshStandardMaterial({color:ink,roughness:.25});
-      cap(.94,1.3,mat,1.27);
-      mesh(part,new T.SphereGeometry(.94,24,14),mat,0,1.88,0);
-      for(let i=-1;i<=1;i++)box(part,i*.46,.48,1.69,.31,.23,.54,i?'#c3a77a':silver);
+      cap(1.02,.19,'#e5d698');
+      for(let i of [-1,1])box(part,i*.31,1.05,0,.17,1.23,.2,silver);
+      const mat=new T.MeshPhysicalMaterial({color:ink,roughness:.19,clearcoat:1,
+        transparent:true,opacity:.86});
+      cap(.98,.24,mat,.76);
+      cap(.83,1.18,mat,1.42);
+      mesh(part,new T.SphereGeometry(.83,32,12,0,Math.PI*2,0,Math.PI/2),mat,0,2.01,0);
+      for(let i=-1;i<=1;i++)smd(part,i*.64,1.44,true);
       record.sync=s=>{
         mat.color.set(s?.active?s.color||ink:ink);
         mat.emissive.copy(mat.color);
-        mat.emissiveIntensity=s?.active?(s.opacity??1)*1.2:0;
+        mat.emissiveIntensity=s?.active?(s.opacity??1)*1.45:0;
       };
     }else if(id.startsWith('btn_')){
-      block(3.25,.52,3.25,silver);
-      for(let i of [-1,1])for(let j of [-1,1])disc(part,i*1.28,.91,j*1.28,.18,.13,dark);
-      cap(1.34,.42,black,1);
-      const key=cap(1.07,.98,ink,1.59);
-      record.sync=(_,v)=>key.position.y=v?1.19:1.59;
+      slab(part,0,.76,0,3.12,.81,3.12,.19,black);
+      slab(part,0,1.19,0,3.06,.14,3.06,.21,silver);
+      for(const i of [-1,1])for(const j of [-1,1]){
+        disc(part,i*1.19,1.3,j*1.19,.16,.13,dark);
+        box(part,i*1.62,.45,j*.91,.42,.19,.27,silver);
+      }
+      cap(1.31,.36,black,1.39);
+      const key=new T.Group();part.add(key);
+      disc(key,0,0,0,1.14,.83,ink);
+      rim(key,0,.37,0,1.04,.1,ink);
+      disc(key,0,.42,0,1.05,.08,ink);
+      record.sync=(_,v)=>key.position.y=v?1.59:1.93;
     }else if(id==='buzzer'){
-      cap(1.63,1.84,black);cap(1.43,.12,'#29333b',2.2);cap(.39,.14,'#03060a',2.22);
-      label(part,'+',.85,2.28,0,.62,.63);
-      const dot=lamp(-1.63,-1.63,'#dc4134');
+      cap(1.68,1.94,'#101115');
+      rim(part,0,2.29,0,1.56,.09,'#27292c');
+      cap(1.5,.12,'#232427',2.3);cap(.39,.035,'#010205',2.37);
+      rim(part,0,2.38,0,.41,.05,'#121416');
+      label(part,'+',.93,2.39,0,.59,.64,'#c1c2c2');
+      const dot=lamp(1.67,-1.4,'#dc4134');
       record.sync=s=>dot.material.emissive.set(s?.active?'#ff5716':'#000');
     }else if(id==='ws2812'){
       const ring=new T.Group();part.add(ring);
-      mesh(ring,new T.TorusGeometry(1.57,.47,10,40),paint(dark),0,.79,0).rotation.x=Math.PI/2;
+      mesh(ring,new T.RingGeometry(1.52,2.66,56),paint('#15191c'),0,.38,0).rotation.x=-Math.PI/2;
+      rim(ring,0,.27,0,2.59,.113,black);
+      rim(ring,0,.27,0,1.57,.113,black);
+      harness([.78,.43,0],['#17191a','#ce2e1e','#eab221']);
       const pixels=Array.from({length:12},(_,i)=>{
         const a=i*Math.PI/6;
-        return box(ring,1.57*Math.cos(a),1.18,1.57*Math.sin(a),.57,.26,.57,
+        const x=2.08*Math.cos(a),z=2.08*Math.sin(a);
+        box(ring,x,.52,z,.79,.28,.79,white).rotation.y=-a;
+        const pixel=disc(ring,x,.67,z,.303,.044,
           new T.MeshStandardMaterial({color:new T.Color().setHSL(i/12,.89,.63)}));
+        for(let j of [-1,1])box(ring,x+j*.14,.703,z,.09,.025,.15,gold);
+        return pixel;
       });
+      batch(ring);
       record.sync=s=>{
         const target=-(s?.angle||0)*Math.PI/180;
         if(record.last!==undefined && target!==ring.rotation.y && target && !matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -227,65 +418,131 @@ window.createWiringBench = async function (host, left, right, onFailure) {
         }else{cancelAnimationFrame(record.animation);ring.rotation.y=target}
         pixels.forEach(p=>p.material.emissive.copy(p.material.color).multiplyScalar(s?.active ? .88:0));
       };
-    }else if(id==='servo'||id==='potentiometer'){
-      const motor=id==='servo';
-      block(3.16,1.35,3.27,'#137cd5');cap(1.19,.43,silver,1.85);
-      cap(motor ? .48:1.06,.51,motor?white:black,2.26);
+    }else if(id==='servo'){
+      // SG90-style translucent body, mounting ears, harness and moving horn.
+      const blue='#1243af',edge='#10348a';
+      const plastic=new T.MeshPhysicalMaterial({color:'#1249cc',clearcoat:.82,
+        roughness:.19,transparent:true,opacity:.8,depthWrite:false});
+      part.position.x=-1.22;
+      slab(part,0,1.99,0,4.16,3.84,2.59,.15,plastic);
+      disc(part,-.87,1.78,0,1.06,3.05,'#59677d');
+      box(part,.98,1.6,0,1.66,2.8,2.24,edge);
+      for(const y of [.27,3.21,3.84])slab(part,0,y,0,4.23,.25,2.63,.09,blue);
+      for(const i of [-1,1]){
+        slab(part,i*2.43,3.07,0,.97,.32,2.54,.11,blue,[[i*.07,0,.215]]);
+        for(const j of [-1,1])disc(part,i*1.89,1.94,j*1.13,.145,3.68,edge);
+      }
+      box(part,0,1.66,1.334,3.41,1.78,.038,'#1f1f27');
+      box(part,0,1.66,1.37,3.08,.94,.045,'#efbd32');
+      const badge=new T.Group();part.add(badge);
+      badge.rotation.x=Math.PI/2;badge.position.set(0,1.66,1.405);
+      label(badge,'MICRO SERVO',0,0,0,2.92,.61,black);
+      disc(part,-.83,4.18,0,1.21,.53,blue);
+      disc(part,.36,4.12,0,.62,.41,blue);
+      const axis=new T.Group();part.add(axis);axis.position.set(-.83,4.66,0);
+      disc(axis,0,0,0,.52,.53,white);
+      const holes=[-1,1].flatMap(i=>Array.from({length:5},(_,j)=>[0,i*(.78+j*.36),.088]));
+      slab(axis,0,.29,0,.61,.2,5.05,.3,white,holes,.018);
+      screw(axis,0,.46,0,.247);
+      harness([.89,.69,0],['#753c21','#d5361c','#ff851a']);
+      record.sync=s=>axis.rotation.y=-(s?.angle||0)*Math.PI/180;
+    }else if(id==='potentiometer'){
+      block(2.88,.7,2.66,'#0d5896');cap(1.28,.34,silver,1.18);
+      cap(1.16,1.11,black,1.87);
+      for(let i=0;i<24;i++){
+        const a=i*Math.PI/12;
+        disc(part,1.16*Math.cos(a),1.9,1.16*Math.sin(a),.061,1.04,'#323742');
+      }
+      cap(1.08,.18,'#38404a',2.47);
       const axis=new T.Group();part.add(axis);
-      box(axis,0,2.59,motor?-.76:-.64,motor ? .53:.18,.2,motor?2.7:.78,white);
-      if(motor)for(let i=0;i<3;i++)disc(axis,0,2.705,-1-i*.4,.1,.04,dark);
-      record.sync=(s,v)=>axis.rotation.y=-(motor?s?.angle||0:v*270/4095-135)*Math.PI/180;
+      box(axis,0,2.57,-.61,.144,.053,.88,white);
+      record.sync=(_,v)=>axis.rotation.y=-(v*270/4095-135)*Math.PI/180;
     }else if(id==='lcd1602_i2c'){
-      block(5.04,.48,3.24,black);
-      const draw=decal(part,0,.61+.24,0,4.7,2.75,()=>{},512,230);
+      slab(part,0,.71,0,6.76,.71,3.41,.14,black);
+      slab(part,0,1.08,0,6.38,.14,2.89,.09,'#333e48');
+      for(const i of [-1,1])for(const j of [-1,1])box(part,i*2.53,.71,j*1.76,.47,.53,.11,black);
+      const draw=decal(part,0,1.163,0,6.12,2.48,()=>{},640,220);
       let previous;
       record.sync=s=>{
-        const lines=s?[s.line1,s.line2]:['NO POWER',''];
+        const lines=s?[s.line1,s.line2]:['',''];
         if(previous===lines.join())return;
         previous=lines.join();
         draw((ctx,w,h)=>{
-          ctx.fillStyle=s?'#abe676':'#72886e';ctx.fillRect(0,0,w,h);
-          ctx.fillStyle='#173916';ctx.font='bold 50px monospace';
-          lines.forEach((txt,i)=>ctx.fillText(txt,13,87+88*i,w-26));
+          const backlight=ctx.createLinearGradient(0,0,0,h);
+          backlight.addColorStop(0,s?'#0f2da7':'#071936');
+          backlight.addColorStop(.6,s?'#194ccf':'#12264a');
+          backlight.addColorStop(1,s?'#103698':'#081d3c');
+          ctx.fillStyle=backlight;ctx.fillRect(0,0,w,h);
+          for(let row=0;row<2;row++)for(let col=0;col<16;col++){
+            const x=9+39*col,y=18+row*97;
+            ctx.fillStyle='#07132c33';ctx.fillRect(x,y,36,87);
+            ctx.font='bold 61px monospace';ctx.fillStyle='#ecffff';
+            ctx.fillText(lines[row][col]||' ',x,y+64,36);
+          }
         });
       };
     }else if(id==='ultrasonic'){
-      for(const x of [-1.16,1.16]){
-        disc(part,x,1.33,0,1.05,1.96,silver);
-        disc(part,x,2.33,0,.86,.07,dark);
-        for(let i=-3;i<=3;i++)box(part,x+i*.21,2.38,0,.04,.03,Math.sqrt(.64-i*i*.044)*2,'#718692');
+      for(const x of [-2.02,2.02]){
+        disc(part,x,.53,0,1.45,.32,dark);
+        disc(part,x,1.64,0,1.42,2.15,silver);
+        rim(part,x,2.73,0,1.29,.14,silver);
+        disc(part,x,2.74,0,1.17,.08,black);
+        decal(part,x,2.805,0,2.31,2.31,(ctx,w,h)=>{
+          ctx.beginPath();ctx.arc(w/2,h/2,126,0,Math.PI*2);ctx.clip();
+          const cone=ctx.createRadialGradient(128,132,10,128,128,124);
+          for(const [k,c] of [[0,'#15202c'],[.53,x<0?'#b6c7d7':'#455365'],[.83,'#45566e'],[1,'#101113']])cone.addColorStop(k,c);
+          ctx.fillStyle=cone;ctx.fillRect(0,0,w,h);ctx.translate(128,128);ctx.rotate(.16);
+          ctx.fillStyle='#10141de8';
+          for(let i=-168;i<=168;i+=12){ctx.fillRect(i,-176,3,352);ctx.fillRect(-176,i,352,3)}
+        },256,256);
       }
+      slab(part,0,.54,-1.64,1.76,.36,.62,.29,silver);
+      label(part,'HC-SR04',0,.375,-.9,1.68,.42);
+      for(let i=-1;i<=1;i++)smd(part,0,i*.43+.1);
+      for(let i=-1.5;i<2;i++)disc(part,i*.57,.416,1.89,.16,.13,silver);
     }else if(id==='dht'){
-      block(3.14,1.27,3.63,'#3baee8');
-      for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++)
-        box(part,i*.52,1.63,j*.61,.3,.05,.47,'#135d87');
+      slab(part,0,.991,0,3.32,1.29,3.42,.156,'#119fd8');
+      slab(part,0,1.65,0,2.93,.06,3.02,.105,'#086594',[],.014);
+      for(let i=-2;i<=2;i++)box(part,i*.5,1.73,0,.138,.135,3.07,'#27b6ee');
+      for(let i=-2;i<=2;i++)box(part,0,1.728,i*.52,3.04,.13,.148,'#27b6ee');
+      for(let i=-1;i<=1;i++)box(part,-1.86,.65,i*.88,.41,.23,.15,silver);
     }else if(id==='relay'){
-      block(3.75,1.79,2.86,'#1489d0');
-      label(part,'RELAY',0,2.16,0,2.9,.86);
+      slab(part,0,1.69,-.62,3.71,2.66,2.79,.11,'#116dbe');
+      label(part,'SRD-05VDC',0,3.04,-1.17,3.03,.5);
+      label(part,'RELAY',0,3.04,-.39,2.26,.54);
       for(let i=-1;i<=1;i++){
-        box(part,i,1,1.86,.96,1.21,.82,'#299368');
-        disc(part,i,1.65,1.86,.27,.11,silver);
-        box(part,i,1.72,1.86,.43,.04,.07,dark);
+        const x=i*1.12;
+        box(part,x,1.14,1.61,1.09,1.58,1.38,'#158974');
+        disc(part,x,1.94,1.61,.424,.04,dark);
+        screw(part,x,1.95,1.61,.36);
+        box(part,x,1.03,2.31,.73,.68,.043,black);
       }
-      const dot=lamp(0,-1.91,'#df3920');
+      const dot=lamp(-2.04,-1.53,'#df3920');
       record.sync=s=>dot.material.emissive.set(s?.active?'#fc5c13':'#000');
     }else if(id==='photoresistor'){
-      cap(1.6,.75,'#9c5e36');cap(1.47,.08,'#efb47c',1.14);
+      for(const x of [-.6,.6])disc(part,x,.84,0,.081,.99,silver);
+      cap(1.29,.35,'#9c5e36',1.46);cap(1.21,.08,'#efb47c',1.66);
       for(let i=-2;i<=2;i++){
-        box(part,0,1.19,i*.43,2.01,.04,.12,'#793c2a');
-        if(i!==2)box(part,i%2?-.96:.96,1.19,i*.43+.22,.12,.04,.48,'#793c2a');
+        box(part,0,1.713,i*.37,1.68,.04,.093,'#793c2a');
+        if(i!==2)box(part,i%2?-.8:.8,1.713,i*.37+.18,.09,.04,.41,'#793c2a');
       }
     }else if(id==='soil'){
-      for(const z of [-.76,.76]){
-        box(part,.26,.56,z,4.12,.28,.86,silver);
-        box(part,.2,.72,z,3.3,.08,.4,'#174638');
+      slab(group,-1.61,.24,0,2.35,.22,3.42,.16,'#173a67');
+      smd(group,-1.75,.71);smd(group,-1.75,-.71);
+      label(group,'SOIL',-1.58,.37,0,1.23,.47);
+      for(const z of [-.88,.88]){
+        slab(group,1.71,.24,z,4.72,.19,1.03,.42,'#15345e');
+        slab(group,1.76,.347,z,4.49,.047,.84,.37,silver,[],.01);
+        for(let i=0;i<11;i++)box(group,i*.35,.377,z,.06,.024,.64,'#7e92a3');
       }
-      box(part,-1.68,.88,0,.8,.7,2.79,black);
     }else if(id==='water_temp'){
-      cap(.51,3.46,silver,1.23).rotation.z=Math.PI/2;
-      disc(part,-1.68,1.23,0,.53,1,black).rotation.z=Math.PI/2;
-      label(part,'TEMP',0,.38,1.53,2,.68);
+      harness([-.35,.45,0],['#1e2225','#cf2923','#ecb51c']);
+      disc(group,-.2,.5,0,.47,1.57,black).rotation.z=Math.PI/2;
+      disc(group,2.16,.5,0,.499,3.52,silver).rotation.z=Math.PI/2;
+      mesh(group,new T.SphereGeometry(.49,20,12),paint(silver),3.9,.5,0);
+      for(let i=0;i<4;i++)disc(group,-.74+i*.25,.5,0,.5,.102,'#34373c').rotation.z=Math.PI/2;
     }
+    batch(part);
     batch(group);
     return record;
   }
@@ -321,6 +578,7 @@ window.createWiringBench = async function (host, left, right, onFailure) {
   }
 
   function route(){
+    renderer.shadowMap.needsUpdate=true;
     release(cables);
     for(const c of props.connections){
       const m=pins.get(c.moduleId+':'+c.modulePin),end=pins.get(c.shieldPin);
@@ -328,13 +586,19 @@ window.createWiringBench = async function (host, left, right, onFailure) {
       const a=world(m),b=world(end);
       const jacket=paint(c.color);
       for(const p of [a,b]){
-        box(cables,p.x,1.56,p.z,.56,1.46,.56,black);
-        box(cables,p.x,2.27,p.z,.49,.26,.49,jacket);
-        p.y=2.37;
+        box(cables,p.x,1.78,p.z,.62,1.85,.62,'#16191d');
+        box(cables,p.x,2.45,p.z,.65,.28,.65,'#30343a');
+        box(cables,p.x,1.68,p.z+.316,.28,.35,.033,'#a5a190');
+        disc(cables,p.x,2.77,p.z,.174,.39,jacket);
+        p.y=2.91;
       }
       const lane=props.modules.find(mod=>mod.instanceId===c.moduleId).pins.findIndex(pin=>pin.id===c.modulePin);
       const rise=clamp(a.distanceTo(b)*.18,1.9,6)+lane*.6;
-      const curve=new T.CubicBezierCurve3(a,a.clone().add(V(0,rise,0)),b.clone().add(V(0,rise,0)),b);
+      const bend=(lane-1)*.52;
+      const curve=new T.CatmullRomCurve3([a,a.clone().add(V(0,.6,0)),
+        a.clone().lerp(b,.24).add(V(0,rise*.66,bend)),
+        a.clone().lerp(b,.69).add(V(0,rise*.78,bend)),
+        b.clone().add(V(0,.62,0)),b]);
       const wire=mesh(cables,new T.TubeGeometry(curve,40,.116,9,false),jacket,0,0,0);
       wire.userData.wire=c;
     }
@@ -358,7 +622,7 @@ window.createWiringBench = async function (host, left, right, onFailure) {
     for(const {group,tag,mod} of modules.values()){
       const pos=project(group.position);
       const bottom=Math.max(...[-4,4].flatMap(x=>[-2.65,2.65].map(z=>project(group.position.clone().add(V(x,0,z))).y)));
-      tag.hidden=scale<10||pos.x<0||pos.x>width;
+      tag.hidden=scale<14||pos.x<0||pos.x>width||bottom>height-29;
       place(tag,{x:pos.x,y:bottom+1});
       tag.classList.toggle('selected',props.current?.instanceId===mod.instanceId);
     }
@@ -367,7 +631,7 @@ window.createWiringBench = async function (host, left, right, onFailure) {
     width=Math.max(1,host.clientWidth);height=Math.max(1,host.clientHeight);
     if(canvas.width!==Math.floor(width*renderer.getPixelRatio())||canvas.height!==Math.floor(height*renderer.getPixelRatio()))
       renderer.setSize(width,height,false);
-    let x=8,z=10.8;
+    let x=9,z=12;
     for(const {group} of modules.values()){
       x=Math.max(x,Math.abs(group.position.x)+4.4);
       z=Math.max(z,Math.abs(group.position.z)+4.45);
@@ -381,6 +645,17 @@ window.createWiringBench = async function (host, left, right, onFailure) {
   }
   function adjust(action){
     hideTip();
+    if(action==='detail'){
+      const part=modules.get(props.current?.instanceId);
+      yaw=-.29;tilt=.68;zoom=1;
+      focus.copy(part?part.group.position:V(0,0,0));
+      focus.y=part?1.45:.84;
+      fit();
+      const span=part?11:26;
+      zoom=clamp(Math.min(width,height)/(span*scale),.5,9);
+      fit();
+      return;
+    }
     if(action==='in'||action==='out')zoom=clamp(zoom*(action==='in'?1.28:1/1.28),.5,9);
     if(action==='top'){yaw=0;tilt=.0001}
     if(action==='iso'||action==='reset'){yaw=-.20;tilt=.53}
@@ -401,7 +676,7 @@ window.createWiringBench = async function (host, left, right, onFailure) {
         list.forEach((mod,i)=>{
           const {group}=modules.get(mod.instanceId)||makeModule(mod,side);
           const count=Math.min(3,list.length-Math.floor(i/3)*3);
-          const [x,z]=props.positions[mod.instanceId]||[side*(14+Math.floor(i/3)*9.6),((i%3)-(count-1)/2)*7.9];
+          const [x,z]=props.positions[mod.instanceId]||[side*(15.3+Math.floor(i/3)*10.1),((i%3)-(count-1)/2)*7.9];
           group.position.set(x,0,z);
         });
       }
@@ -416,6 +691,7 @@ window.createWiringBench = async function (host, left, right, onFailure) {
       }
     }
     if(!props.active&&!drag?.pin)guide.setAttribute('stroke','none');
+    if(changed)renderer.shadowMap.needsUpdate=true;
     if(layout)fit(true);else if(changed)render();
   }
   function hit(p){
@@ -506,8 +782,8 @@ window.createWiringBench = async function (host, left, right, onFailure) {
     else if(drag.item){
       const v=cast(p).sub(drag.origin).add(drag.start);
       const overlaps=[...modules.values()].some(({group})=>group!==drag.item.group &&
-        Math.abs(group.position.x-v.x)<8.15 && Math.abs(group.position.z-v.z)<5.4);
-      if(!overlaps&&(Math.abs(v.x)>12.1||Math.abs(v.z)>13.6)){
+        Math.abs(group.position.x-v.x)<9.4 && Math.abs(group.position.z-v.z)<5.6);
+      if(!overlaps&&(Math.abs(v.x)>13.6||Math.abs(v.z)>14.9)){
         drag.item.group.position.set(v.x,0,v.z);
         route();render();
       }
@@ -580,6 +856,7 @@ window.createWiringBench = async function (host, left, right, onFailure) {
     release(scene,true);
     for(const geo of [boxGeo,discGeo,plane])geo.dispose();
     for(const mat of materials.values())mat.dispose();
+    environment.dispose();light.shadow.dispose();
     renderer.dispose();renderer.forceContextLoss();
     canvas.remove();
   }};
