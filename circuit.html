@@ -44,8 +44,8 @@
 
   <!-- 載入 Babel -->
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-  <script src="wiring-3d.js?v=guide1"></script>
-  <link rel="stylesheet" href="wiring-3d.css?v=guide1">
+  <script src="wiring-3d.js?v=lab22"></script>
+  <link rel="stylesheet" href="wiring-3d.css?v=lab22">
 
   <style>
     .custom-scrollbar::-webkit-scrollbar { width: 5px; height: 5px; }
@@ -363,6 +363,56 @@
       }
     ];
 
+    // Only fault fixtures may start with two leads on the same signal pin.
+    const FAULTS = [
+      ['燈不亮','綠色 LED 沒有反應。找出缺少的線。',['led_g'], 'missing'],
+      ['蜂鳴器無聲','蜂鳴器應由 IO13 控制。檢查訊號線。',['buzzer'], 'signal'],
+      ['電源警報','先檢查紅色 LED 的電源與接地，修正後才能模擬通電。',['led_r'], 'reverse'],
+      ['螢幕空白','LCD 無法通訊。核對下方 I²C 排針。',['lcd1602_i2c'], 'bus'],
+      ['測距失效','超音波感測器沒有回應。檢查觸發與回波。',['ultrasonic'], 'bus'],
+      ['訊號衝突','兩個模組共用了一個訊號腳。綠燈應接 IO16，黃燈應接 IO17。',['led_g','led_y'], 'shared'],
+      ['魔王關','至少三處隨機故障。檢查 LCD、超音波與伺服馬達。',['lcd1602_i2c','ultrasonic','servo'], 'mixed']
+    ].map(([title,desc,ids,fault],i)=>({
+      title:(i+1)+'. '+title, id:'fault-'+(i+1), desc, fault,
+      setup:()=>ids.map(id=>TASKS.find(t=>t.id===id))
+    }));
+
+    function lead(mod,pin,target) {
+      return {id:mod.instanceId+'-'+pin+'-'+target,moduleId:mod.instanceId,modulePin:pin,
+        shieldPin:target,color:mod.pins.find(p=>p.id===pin).color};
+    }
+
+    function seedFault(mods, kind) {
+      const defects = ['missing','reverse','bus'];
+      return mods.flatMap((mod,i)=>{
+        const fault = kind==='mixed' ? defects.splice(Math.floor(Math.random()*defects.length),1)[0] : kind;
+        const targets = mod.steps.map(s=>s.allowed[0]);
+        if (fault==='missing') targets[kind==='mixed'?Math.floor(Math.random()*targets.length):0]=null;
+        if (fault==='reverse') [targets[0],targets[1]]=[targets[1],targets[0]];
+        if (fault==='signal') targets[2]='IO14_S';
+        if (fault==='bus') {
+          if (targets.length===4) [targets[2],targets[3]]=[targets[3],targets[2]];
+          else targets[2]='IO33_S';
+        }
+        if (fault==='shared' && i===1) targets[2]='IO16_S';
+        return mod.steps.flatMap(({pin},k)=>targets[k]?[lead(mod,pin,targets[k])]:[]);
+      });
+    }
+
+    function inspectCircuit(mods,wires) {
+      const counts = new Map();
+      for (const w of wires) counts.set(w.shieldPin,(counts.get(w.shieldPin)||0)+1);
+      return mods.map(mod=>{
+        const local=wires.filter(w=>w.moduleId===mod.instanceId);
+        const shared=local.find(w=>counts.get(w.shieldPin)>1);
+        const reversed=local.some(w=>(w.modulePin==='GND' && w.shieldPin.endsWith('_V')) ||
+          (w.modulePin==='VCC' && (w.shieldPin.endsWith('_G') || w.shieldPin==='GND_L_S')));
+        const result=mod.validate(local);
+        if(shared) return {name:mod.name,success:false,msg:pinName(shared.shieldPin)+' 重複接線。請依模組標示分開訊號腳。'};
+        return {name:mod.name,...result,msg:(reversed?'電源與接地接錯，禁止通電。':'')+result.msg};
+      });
+    }
+
     // ESP32 擴充板腳位定義
     const LEFT_PINS = [
       { id: 'EN', label: 'EN', type: 'ctrl', color: '#007AFF' },
@@ -445,7 +495,7 @@
       const {step,conflict,correct,total} = lesson;
       if (conflict) return <div className="lesson warning" role="alert">{conflict}</div>;
       if (!total) return <div className="lesson">請先加入模組或選擇關卡，再跟著光點接線。</div>;
-      if (!step) return <div className="lesson complete" role="status">✓ {total} 條模擬接線全部正確！可以開始測試模組了。</div>;
+      if (!step) return <div className="lesson complete" role="status">✓ {total} 條模擬接線全部正確！通電後即可測試模組。</div>;
       const {mod,pin,target,wire,ok} = step;
       return <section className="lesson" aria-label="接線步驟">
         <div className="lesson-step" aria-live="polite" aria-atomic="true">
@@ -468,14 +518,38 @@
       const latest = useRef(props);
       const [loading, setLoading] = useState(true);
       const [paused, pause] = useState(()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-      const {lesson, mistake, toggleLesson} = props;
+      const {lesson, mistake, mode, changeMode, powered} = props;
+      const watching = mode==='demo';
+      const [index, setIndex] = useState(0);
+      const [focusOn, setFocusOn] = useState(true);
+      const [lens, setLens] = useState(true);
+      const [trace, setTrace] = useState('');
+      const [round, setRound] = useState(0);
+      const sequence = useMemo(()=>props.modules.flatMap(mod=>mod.steps.map(({pin,allowed})=>({
+        mod,pin,target:allowed[0],wire:lead(mod,pin,allowed[0])
+      }))),[props.modules]);
+      const preview = useMemo(()=>watching ? sequence.slice(0,index).map(s=>s.wire) : props.connections,
+        [watching,sequence,index,props.connections]);
+      const playing = watching && !lesson?.conflict;
+      const step = watching ? (playing && sequence[index]) : lesson?.step;
+      const tracked = !watching && props.connections.find(c=>c.id===trace);
+      React.useLayoutEffect(()=>{
+        setIndex(0);
+        setTrace('');
+        pause(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      },[props.modules,mode]);
+      useEffect(()=>setTrace(''),[props.connections]);
       const replay = () => {
         props.cancel();
+        setTrace('');
         pause(false);
-        bench.current?.replay();
+        setRound(n=>n+1);
       };
+      const seek = i => { setIndex(i); replay(); };
       React.useLayoutEffect(() => {
-        latest.current = {...props, paused};
+        latest.current = {...props, paused, round, step:tracked?null:step, watching, lens, focusOn, trace:tracked?.id,
+          connections:preview, track:wire=>{props.cancel();setTrace(wire.id);select(wire.moduleId)},
+          advance:()=>setIndex(i=>Math.min(i+1,sequence.length))};
         bench.current?.update(latest.current);
       });
       useEffect(() => {
@@ -501,28 +575,56 @@
       const sensory = current?.sensor;
       const value = sensory && (interactions[current.instanceId] ?? sensory.default);
       const selectedName = active?.type === 'module' ? modules.find(m=>m.instanceId===active.moduleId)?.name : '擴充板';
-      const wired = current?.validate(connections.filter(c=>c.moduleId===current.instanceId)).success;
+      const wired = powered && current?.validate(connections.filter(c=>c.moduleId===current.instanceId)).success;
       return <div className="bench">
         <div className="bench-bar">
           <div className="bench-status" role="status">
             {active ? <button onClick={cancel} title="取消選取">{selectedName} · {active.id}　×</button>
-              : modules.length ? <span>已接 <b>{connections.length} / {modules.reduce((n,m)=>n+m.pins.length,0)}</b> 條線</span>
+              : watching ? <span>預覽 · 不改接線</span> : modules.length ? <span>已接 <b>{connections.length} / {modules.reduce((n,m)=>n+m.pins.length,0)}</b> 條線</span>
               : <span>先從清單加入模組或選擇關卡</span>}
           </div>
-          <button className="lesson-toggle" aria-pressed={!!lesson} onClick={toggleLesson}>
-            {lesson?'結束教學':'逐步教學'}
-          </button>
+          <div className="mode-tabs" role="group" aria-label="練習方式">
+            <button aria-pressed={watching} disabled={!modules.length} onClick={()=>changeMode(watching?'solo':'demo')}>{watching?'結束示範':'完整示範'}</button>
+            <button aria-pressed={mode==='guide'} onClick={()=>changeMode(mode==='guide'?'solo':'guide')}>{mode==='guide'?'結束教學':'逐步教學'}</button>
+            <button aria-pressed={mode==='solo'} onClick={()=>changeMode('solo')}>獨立練習</button>
+          </div>
           <div className="bench-tools">
             {[['iso','立體'],['top','俯視'],['detail','特寫'],['reset','全景'],['out','−'],['in','＋']].map(([key,title])=>
               <button key={key} aria-label={key==='in'?'放大':key==='out'?'縮小':title} onClick={()=>bench.current?.camera(key)}>{title}</button>)}
           </div>
         </div>
-        {lesson && <LessonBar lesson={lesson} error={mistake} paused={paused} pause={pause} replay={replay}/>}
-        <div ref={host} className="bench-host" aria-label="ESP32 立體接線工作區">
-          {loading && <div className="bench-loading">正在載入立體工作桌…</div>}
+        {watching && !lesson.conflict ? <section className="lesson preview" aria-label="完整示範">
+          <div className="lesson-step" aria-live="polite">
+            {step ? <div><b>示範 {index+1} / {sequence.length}</b> {step.mod.name} <strong>{step.pin} → {pinName(step.target)}</strong></div>
+              : <b>示範完畢 · 學生接線保持不變</b>}
+            <span>{step ? (cues[step.pin] || '訊號線接到指定排的 S。')+' 只看示範，不計分。' : '選逐步教學或獨立練習，換你試試看。'}</span>
+          </div>
+          <div className="lesson-controls">
+            {step && <button onClick={()=>pause(!paused)}>{paused?'繼續':'暫停'}</button>}
+            <button onClick={()=>seek(0)}>從頭播放</button>
+            {step && <button onClick={()=>seek(index+1)}>下一步</button>}
+          </div>
+          <progress value={index} max={sequence.length||1} aria-label="示範進度"/>
+        </section> : lesson && <LessonBar lesson={lesson} error={mistake} paused={paused} pause={pause} replay={replay}/>}
+        <div className="bench-stage">
+          <div ref={host} className="bench-host" aria-label="ESP32 立體接線工作區">
+            {loading && <div className="bench-loading">正在載入立體工作桌…</div>}
+          </div>
+          <div className="view-options">
+            <button aria-pressed={focusOn} onClick={()=>setFocusOn(!focusOn)}>自動取景</button>
+            <button aria-pressed={lens} onClick={()=>setLens(!lens)}>放大鏡</button>
+          </div>
         </div>
-        <div className="bench-help">拖曳空白處旋轉 · 右鍵或雙指平移 · 滾輪或雙指縮放 · 點兩端或拖曳接線 · 點線拆除</div>
-        {current && <div className="bench-panel">
+        {!watching && connections.length>0 && <div className="trace-row">
+          <select aria-label="追蹤線路" value={tracked?.id||''} onChange={e=>{setTrace(e.target.value);cancel()}}>
+            <option value="">追蹤線路</option>
+            {connections.map(c=><option key={c.id} value={c.id}>{modules.find(m=>m.instanceId===c.moduleId)?.name} · {c.modulePin} → {pinName(c.shieldPin)}</option>)}
+          </select>
+          {tracked ? <><button className="unplug" onClick={()=>props.removeWire(tracked.id)}>拔除此線</button>
+            <button onClick={()=>setTrace('')}>取消追蹤</button></> : <span>點線追蹤兩端，選「拔除此線」拆線。</span>}
+        </div>}
+        <div className="bench-help">拖曳旋轉 · 右鍵或雙指平移 · 滾輪或雙指縮放 · 點兩端或拖曳接線，靠近排針自動吸附</div>
+        {!watching && current && <div className="bench-panel">
           <div className="bench-info">
             <select aria-label="目前模組" value={current.instanceId} onChange={e=>select(e.target.value)}>
               {modules.map(m=><option key={m.instanceId} value={m.instanceId}>{m.name}</option>)}
@@ -552,7 +654,7 @@
     }
 
     function App() {
-      const [is3D, set3D] = useState(location.hash==='#3d');
+      const [is3D, set3D] = useState(['#3d','#repair'].includes(location.hash));
       const [viewError, setViewError] = useState(false);
       const [selected, select] = useState(null);
       const [menuOpen, setMenuOpen] = useState(false);
@@ -562,9 +664,10 @@
         setActivePin(null);
         setMenuOpen(false);
         setViewError(false);
+        if (!enabled) setMode(m=>m==='demo'?'solo':m);
         set3D(enabled);
       }, []);
-      const [appMode, setAppMode] = useState('sandbox');
+      const [appMode, setAppMode] = useState(location.hash==='#repair'?'fault':'sandbox');
       const [activeChallenge, setActiveChallenge] = useState(null);
       const [challengeSuccess, setChallengeSuccess] = useState(false);
 
@@ -575,22 +678,33 @@
       const [feedbacks, setFeedbacks] = useState(null); 
       const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
       const [randomColorMode, setRandomColorMode] = useState(false);
-      const [teaching, setTeaching] = useState(false);
+      const [mode, setMode] = useState('solo');
       const [mistake, setMistake] = useState(null);
-      const lesson = useMemo(()=>is3D && teaching ? lessonFor(workspaceModules, connections) : null,
-        [is3D,teaching,workspaceModules,connections]);
-      const step = lesson?.step;
+      const [powerFor, setPowerFor] = useState(null);
+      const [blocked, setBlocked] = useState(false);
+      const watching = is3D && mode==='demo';
+      const powered = !!powerFor && powerFor.wires===connections && powerFor.mods===workspaceModules && !watching;
+      const lesson = useMemo(()=>is3D && mode!=='solo' ? lessonFor(workspaceModules, connections) : null,
+        [is3D,mode,workspaceModules,connections]);
+      const step = !watching && lesson?.step;
       useEffect(()=>{
         setMistake(null);
         if (step) {
           select(step.mod.instanceId);
           setActivePin(null);
         }
-      }, [lesson]);
-      const toggleLesson = () => {
-        setTeaching(!teaching);
+      }, [lesson,step]);
+      useEffect(()=>setBlocked(false),[workspaceModules,connections]);
+      useEffect(()=>{
+        if(!powered) setInteractions(prev=>Object.fromEntries(Object.entries(prev)
+          .filter(([id])=>!id.startsWith('buzzer_') && !id.startsWith('btn_'))));
+      },[powered]);
+      const changeMode = next => {
+        setMode(next);
         setActivePin(null);
         setFeedbacks(null);
+        setBlocked(false);
+        if (next==='demo') setPowerFor(null);
       };
       const [tick, setTick] = useState(0); 
       
@@ -599,6 +713,7 @@
       const [ws2812Angles, setWs2812Angles] = useState({});
 
       const handleInteraction = (instanceId, value, type = 'default') => {
+        if (!powered) return;
         if (type === 'ws2812_trigger' && value === true) {
           setWs2812Angles(prev => {
             const currentAngle = prev[instanceId] || 0;
@@ -641,6 +756,7 @@
 
       const simulationState = useMemo(() => {
         const outStates = {};
+        if (!powered) return outStates;
         
         let inputs = {
           btn_g: false, btn_y: false, btn_r: false, any_btn: false,
@@ -672,9 +788,9 @@
           if (mod.type === 'output') {
             const modConns = connections.filter(c => c.moduleId === mod.instanceId);
             if (mod.validate(modConns).success) {
-              if (mod.id === 'led_g') outStates[mod.instanceId] = { active: inputs.btn_g };
-              if (mod.id === 'led_y') outStates[mod.instanceId] = { active: inputs.btn_y };
-              if (mod.id === 'led_r') outStates[mod.instanceId] = { active: inputs.btn_r };
+              if (mod.id === 'led_g') outStates[mod.instanceId] = { active: inputs.btn_g || appMode==='fault' };
+              if (mod.id === 'led_y') outStates[mod.instanceId] = { active: inputs.btn_y || appMode==='fault' };
+              if (mod.id === 'led_r') outStates[mod.instanceId] = { active: inputs.btn_r || appMode==='fault' };
               
               if (mod.id === 'led_rgb') {
                 let color = '#E5E5EA', active = false, opacity = 1;
@@ -724,7 +840,7 @@
         });
 
         return outStates;
-      }, [connections, interactions, ws2812Angles, workspaceModules, tick]);
+      }, [connections, interactions, ws2812Angles, workspaceModules, tick, powered, appMode]);
 
       const containerRef = useRef(null);
 
@@ -772,7 +888,7 @@
       }, [updateCoords, is3D]);
 
       useEffect(() => {
-        if (appMode === 'challenge' && activeChallenge) loadChallenge(activeChallenge);
+        if (appMode !== 'sandbox' && activeChallenge) loadChallenge(activeChallenge);
       }, [randomColorMode]);
 
       const handleMouseMove = (e) => {
@@ -799,7 +915,12 @@
             return { ...mod, pins: newPins };
           });
         }
-        setWorkspaceModules(mods.map((m, idx) => ({ ...m, instanceId: `${m.id}_c${idx}` })));
+        const instances = mods.map((m,idx)=>({...m,instanceId:m.id+'_c'+idx}));
+        setWorkspaceModules(instances);
+        if (level.fault) {
+          setMode('solo');
+          setConnections(seedFault(instances,level.fault));
+        }
       };
 
       const addModule = (taskTemplate) => {
@@ -831,7 +952,7 @@
       const handlePinClick = (type, pinId, color = '#8E8E93', moduleId = null) => {
         if (lesson && !step) return;
         setMistake(null);
-        setFeedbacks(null); setChallengeSuccess(false);
+        setFeedbacks(null); setBlocked(false);
         
         if (!activePin) {
           setActivePin({ type, id: pinId, color, moduleId });
@@ -885,20 +1006,30 @@
         setFeedbacks(null); setChallengeSuccess(false);
       };
 
-      const checkWiring = () => {
-        if (workspaceModules.length === 0) return;
-        const results = workspaceModules.map(mod => {
-          const modConns = connections.filter(c => c.moduleId === mod.instanceId);
-          return { name: mod.name, ...mod.validate(modConns) };
-        });
+      const checkWiring = (requestPower=false) => {
+        if (!workspaceModules.length || watching) return;
+        const results = inspectCircuit(workspaceModules,connections);
+        const valid = results.every(r=>r.success);
+        const energize = requestPower===true || appMode!=='fault';
         setFeedbacks(results);
-        if (appMode === 'challenge' && results.every(r => r.success)) setChallengeSuccess(true);
-        else setChallengeSuccess(false);
+        setBlocked(energize && !valid);
+        if(energize) setPowerFor(valid ? {wires:connections,mods:workspaceModules} : null);
+        const solved = valid && (appMode==='challenge' || (appMode==='fault' && (powered || energize)));
+        setChallengeSuccess(solved);
+        if (solved && appMode==='fault') {
+          try { localStorage.setItem('esp32-repair-'+activeChallenge.id,'done'); } catch {}
+        }
       };
-
+      function togglePower() {
+        if (powered) {
+          setPowerFor(null);
+          setFeedbacks(null);
+          setActivePin(null);
+        } else checkWiring(true);
+      }
       useEffect(()=>{
-        if (lesson?.total && !lesson.step) checkWiring();
-      }, [lesson]);
+        if (!watching && lesson?.total && !lesson.step) checkWiring();
+      }, [lesson,watching]);
 
       const createCurve = (x1, y1, x2, y2) => {
         const dx = Math.abs(x2 - x1);
@@ -933,7 +1064,7 @@
 
       const renderModuleCard = (mod) => {
         const isRightSideModule = mod.type === 'input' || mod.id === 'lcd1602_i2c';
-        const isWiredCorrectly = mod.validate(connections.filter(c => c.moduleId === mod.instanceId)).success;
+        const isWiredCorrectly = powered && mod.validate(connections.filter(c => c.moduleId === mod.instanceId)).success;
         
         // 針對特殊模組設定防呆底色 (淺橘色)
         const isWarningModule = mod.id === 'relay' || mod.id === 'dht' || mod.id === 'potentiometer';
@@ -1136,7 +1267,16 @@
       );
 
       const current = workspaceModules.find(m=>m.instanceId===selected) || workspaceModules[0];
+      const resetTitle = appMode==='sandbox'?'清空工作區':appMode==='fault'?'重設故障':'重置所有連線';
+      const changeWorkspace = next => {
+        if (next===appMode) return;
+        setMode('solo'); setAppMode(next); setActiveChallenge(null);
+        setPositions({}); setWorkspaceModules([]); setConnections([]); setActivePin(null);
+        setFeedbacks(null); setChallengeSuccess(false); setInteractions({}); setWs2812Angles({});
+      };
       const clearBoard = () => {
+        if (activeChallenge?.fault) return loadChallenge(activeChallenge);
+        if (watching) changeMode('solo');
         if (appMode === 'sandbox') { setWorkspaceModules([]); setPositions({}); }
         setConnections([]); setFeedbacks(null); setActivePin(null); setChallengeSuccess(false); setMenuOpen(false);
       };
@@ -1146,7 +1286,7 @@
           <header className="bg-ios-card/80 backdrop-blur-xl px-4 sm:px-6 py-3 sm:py-4 flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center shrink-0 z-30">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-[17px] font-semibold tracking-tight flex items-center gap-2 whitespace-nowrap">
-                <i className="fa-solid fa-bolt text-ios-yellow"></i> ESP32 接線練習 {appMode === 'challenge' && activeChallenge ? ` - ${activeChallenge.title}` : ''}
+                <i className="fa-solid fa-bolt text-ios-yellow"></i> ESP32 接線練習 {appMode !== 'sandbox' && activeChallenge ? ` - ${activeChallenge.title}` : ''}
               </h1>
               <a 
                 href="index.html"
@@ -1155,6 +1295,10 @@
                 <i className="fa-solid fa-house"></i> 回到課程首頁
               </a>
             </div>
+            <button className="lab-power" aria-pressed={powered} disabled={watching || !workspaceModules.length}
+              onClick={togglePower} title="通電前先檢查全部虛擬接線；改線時自動斷電">
+              <span aria-hidden="true">⏻</span> {powered?'已通電 · 斷電':'模擬通電'}
+            </button>
             <button className="bench-menu" aria-expanded={menuOpen} onClick={()=>{
               const body=document.querySelector('.wiring-body');
               body.scrollTo(0,0);
@@ -1173,20 +1317,20 @@
           <div className="wiring-body flex flex-1 min-h-0 overflow-auto relative">
             <aside className={'w-[280px] sm:w-[300px] bg-ios-bg border-r border-ios-grayLight flex flex-col z-20 shrink-0 h-full '+(menuOpen?'show-menu':'')}>
               
-              <div className="mx-4 mt-6 p-1 bg-ios-grayLight rounded-[10px] flex shadow-inner shrink-0">
-                <button 
-                  onClick={() => { if(appMode==='sandbox')return; setActivePin(null); setPositions({}); setAppMode('sandbox'); setWorkspaceModules([]); setConnections([]); setFeedbacks(null); setChallengeSuccess(false); setActiveChallenge(null); }}
-                  className={`flex-1 py-1.5 text-[13px] font-semibold rounded-[8px] transition-all ${appMode === 'sandbox' ? 'bg-white shadow-sm text-ios-text' : 'text-ios-gray hover:text-ios-text'}`}
-                >自由沙盒</button>
-                <button 
-                  onClick={() => { if(appMode==='challenge')return; setActivePin(null); setPositions({}); setAppMode('challenge'); setWorkspaceModules([]); setConnections([]); setFeedbacks(null); setChallengeSuccess(false); }}
-                  className={`flex-1 py-1.5 text-[13px] font-semibold rounded-[8px] transition-all ${appMode === 'challenge' ? 'bg-white shadow-sm text-ios-text' : 'text-ios-gray hover:text-ios-text'}`}
-                >關卡挑戰</button>
+              <div className="workspace-tabs">
+                {Object.entries({sandbox:'自由沙盒',challenge:'關卡挑戰',fault:'故障排除'}).map(([key,name])=>
+                  <button key={key} aria-pressed={appMode===key} onClick={()=>changeWorkspace(key)}>{name}</button>)}
               </div>
 
               <div className="flex-1 overflow-y-auto pt-6 pb-2 custom-scrollbar">
                 
-                <div className="mx-4 mb-6 bg-[#FFFFFF] rounded-[10px] p-4 border border-ios-grayLight shadow-sm">
+                {appMode==='fault' && <div className="fault-list">
+                  <h3>故障排除 · 7 關</h3>
+                  <p>在模擬斷電狀態查線，修正後按「模擬通電」驗收。</p>
+                  {FAULTS.map(level=><button key={level.id} aria-pressed={activeChallenge===level} onClick={()=>loadChallenge(level)}>{level.title}</button>)}
+                  <a href="debug-passport.html" target="_blank" rel="noopener">查看除錯護照 ↗</a>
+                </div>}
+                <div hidden={appMode==='fault'} className="mx-4 mb-6 bg-[#FFFFFF] rounded-[10px] p-4 border border-ios-grayLight shadow-sm">
                   <div className="flex justify-between items-center mb-3">
                     <span className="text-[14px] font-semibold text-ios-text flex items-center gap-2">
                       <i className="fa-solid fa-palette text-[#AF52DE]"></i> 深中淺練習模式
@@ -1243,12 +1387,12 @@
               
               <div className="p-4 bg-ios-bg border-t border-ios-grayLight shrink-0 flex flex-col gap-3">
                 <button 
-                  onClick={clearBoard}
+                  disabled={watching} onClick={clearBoard}
                   className="w-full bg-ios-card text-ios-red font-medium py-3 rounded-xl transition-all active:bg-ios-grayLight border border-ios-grayLight shadow-sm"
-                >{appMode === 'sandbox' ? '清空工作區' : '重置所有連線'}</button>
+                >{resetTitle}</button>
                 <button 
                   onClick={()=>{setMenuOpen(false);checkWiring()}}
-                  disabled={workspaceModules.length === 0}
+                  disabled={watching || workspaceModules.length === 0}
                   className="w-full bg-ios-blue disabled:bg-ios-blue/50 text-white font-semibold py-3 rounded-xl transition-all active:scale-[0.98] shadow-sm flex justify-center items-center gap-2"
                 ><i className="fa-solid fa-check"></i> 檢查接線邏輯</button>
               </div>
@@ -1257,14 +1401,15 @@
             {menuOpen && <button aria-label="關閉清單" className="bench-mask" onClick={()=>setMenuOpen(false)}/>}
             <main className={'flex-1 flex flex-col relative bg-[#F2F2F7] '+ (is3D?'min-w-0 overflow-hidden':'min-w-[1120px] min-h-[760px]')}>
               <div className="bench-notices z-10 flex flex-col items-center" aria-live="polite">
-                {challengeSuccess && (
+                {blocked && feedbacks && !watching && <div role="alert" className="blocked">未通電 · 請先修正下方接線問題。</div>}
+                {challengeSuccess && !watching && (
                   <div className="pointer-events-auto bg-[#E8F5E9] border border-[#A5D6A7] text-[#2E7D32] shadow-lg rounded-2xl w-full max-w-2xl p-4 flex items-center justify-center gap-3 animate-bounce">
                     <i className="fa-solid fa-trophy text-2xl text-[#FFB300]"></i>
-                    <span className="font-bold text-[16px]">太棒了！你已完美完成本關卡的所有接線挑戰！快試著和模組互動吧！</span>
+                    <span className="font-bold text-[16px]">太棒了！你已完美完成本關卡的所有接線挑戰！{appMode==='fault'?<a href="debug-passport.html" target="_blank" rel="noopener"> 查看除錯護照 ↗</a>:'通電後試著和模組互動吧！'}</span>
                   </div>
                 )}
 
-                {appMode === 'challenge' && activeChallenge && !feedbacks && !challengeSuccess && (
+                {appMode !== 'sandbox' && activeChallenge && !feedbacks && !challengeSuccess && (
                   <div className="pointer-events-auto bg-ios-card/90 backdrop-blur-xl border border-ios-grayLight shadow-lg rounded-2xl w-full max-w-2xl p-4 flex flex-col gap-2 transition-all">
                     <h3 className="text-[13px] font-semibold text-ios-blue uppercase tracking-wide"><i className="fa-solid fa-flag"></i> 任務目標</h3>
                     <div className="text-[14px] text-ios-text font-medium leading-relaxed">{activeChallenge.desc}</div>
@@ -1290,7 +1435,7 @@
               </div>
 
               {is3D ? <Bench3D modules={workspaceModules} current={current} active={activePin}
-                lesson={lesson} mistake={mistake} toggleLesson={toggleLesson}
+                lesson={lesson} mistake={mistake} mode={mode} changeMode={changeMode} powered={powered}
                 connections={connections} interactions={interactions} simulate={simulationState}
                 interact={handleInteraction} select={select} pinClick={handlePinClick} connect={connectPins} removeWire={removeConnection}
                 cancel={()=>{setActivePin(null);setMistake(null)}} remove={appMode==='sandbox'?removeModule:null}
@@ -1447,8 +1592,8 @@
             </main>
           </div>
           <div className="bench-mobile">
-            <button onClick={clearBoard}>{appMode==='sandbox'?'清空工作區':'重置所有連線'}</button>
-            <button disabled={!workspaceModules.length} onClick={checkWiring}>檢查接線邏輯</button>
+            <button disabled={watching} onClick={clearBoard}>{resetTitle}</button>
+            <button disabled={!workspaceModules.length || watching} onClick={()=>checkWiring()}>檢查接線邏輯</button>
           </div>
         </div>
       );

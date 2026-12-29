@@ -10,7 +10,8 @@ const snap = name => path.join(artifacts, name+'.png');
 (async()=>{
   const browser = await chromium.launch({channel:process.env.BROWSER_CHANNEL||'msedge',args:['--enable-unsafe-swiftshader']});
   try {
-    const page = await browser.newPage({viewport:{width:1440,height:900},hasTouch:true});
+    const context = await browser.newContext({viewport:{width:1440,height:900},hasTouch:true});
+    const page = await context.newPage();
     const errors=[];
     page.on('pageerror', e=>{errors.push(e.message);console.error(e.message)});
     page.setDefaultTimeout(9000);
@@ -28,7 +29,7 @@ const snap = name => path.join(artifacts, name+'.png');
     });
     await page.goto(url,{timeout:40000});
     const click=t=>page.getByText(t,{exact:true}).filter({visible:true}).first().click();
-    const canvas=page.locator('.bench-host canvas');
+    const canvas=page.locator('.bench-host > canvas');
     const wait3D=async()=>{
       await canvas.waitFor();
       await page.waitForFunction(()=>window.pinLocations?.get('IO13_S')?.point);
@@ -82,9 +83,9 @@ const snap = name => path.join(artifacts, name+'.png');
     await click('逐步教學');
     await step('IO → IO13 S');
     await click('暫停');
-    await page.waitForFunction(()=>document.querySelector('.wire-demo').getAnimations({subtree:true}).filter(a=>a.playState==='paused').length===2);
+    await page.waitForFunction(()=>document.querySelector('.wire-demo').getAnimations({subtree:true}).filter(a=>!a.animationName && a.playState==='paused').length===2);
     await click('重播');
-    await page.waitForFunction(()=>document.querySelector('.wire-demo').getAnimations({subtree:true}).filter(a=>a.playState==='running').length===2);
+    await page.waitForFunction(()=>document.querySelector('.wire-demo').getAnimations({subtree:true}).filter(a=>!a.animationName && a.playState==='running').length===2);
     await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('.wire-demo path:last-child')).strokeDashoffset)<-10);
     await click('俯視');
     for(const [index,key] of ['buzzer_c0:IO','IO13_S'].entries()){
@@ -129,6 +130,80 @@ const snap = name => path.join(artifacts, name+'.png');
     await step('VCC → IO13 V');await count(1);
     await click('結束教學');
     console.log('PASS tutorial: pause/replay, projected targets, rejected wire, resume, alternative pins, I²C, auto-check');
+    // V2 lab: preview never changes the student's circuit or unlocks a challenge.
+    await click('2. 蜂鳴器發聲');
+    const power=page.locator('.lab-power');
+    const powerIs=async on=>assert.equal(await power.getAttribute('aria-pressed'),String(on));
+    await connect('buzzer_c0:GND','IO13_G');
+    await count(1);
+    await click('完整示範');
+    await step('GND → IO13 G');
+    await click('暫停');
+    await powerIs(false);
+    assert(await power.isDisabled());
+    await click('繼續');
+    await step('VCC → IO13 V');
+    await step('IO → IO13 S');
+    await page.getByText(/示範完畢/).waitFor();
+    assert.equal(await page.getByText(/完美完成/).count(),0);
+    await click('獨立練習');await count(1);
+    await page.mouse.move(...await pin('IO13_V'));
+    await page.locator('.pin-lens').waitFor();
+    await page.screenshot({path:snap('pin-lens')});
+    await click('放大鏡');
+    await page.locator('.pin-lens').waitFor({state:'hidden'});
+    await click('放大鏡');
+    await connect('buzzer_c0:VCC','IO13_V');
+    await connect('buzzer_c0:IO','IO13_S');
+    await power.click();await powerIs(true);await success();
+    const trace=page.getByLabel('追蹤線路');
+    await trace.selectOption({index:1});
+    await page.locator('.wire-label').first().waitFor();
+    assert.match((await page.locator('.wire-label').allTextContents()).join(' '),/GND.*IO13.*G/);
+    await page.screenshot({path:snap('wire-trace')});
+    await click('拔除此線');await count(2);await powerIs(false);
+    await power.click();await powerIs(false);
+    await page.locator('.blocked').waitFor();
+    await click('故障排除');
+    const faults=page.locator('.fault-list button');
+    assert.equal(await faults.count(),7);
+    for(let i=0;i<7;i++){
+      await faults.nth(i).click();
+      await power.click();await powerIs(false);
+      const notices=await page.locator('.bench-notices').innerText();
+      assert.match(notices,/未通電/);
+      if(i===2)assert.match(notices,/禁止通電/);
+      if(i===5)assert.match(notices,/重複接線/);
+      if(i===6){
+        assert((notices.match(/未接|誤接/g)||[]).length>=3);
+        await page.screenshot({path:snap('fault-boss')});
+      }
+      await click('重設故障');
+      await click('逐步教學');
+      // Use the same controls as a student with the bottom pin picker.
+      for(let k=0;k<12 && await page.locator('.lesson-step strong').count();k++){
+        const [source,target]= (await page.locator('.lesson-step strong').innerText()).split(' → ');
+        const [row,port]=target.split(' ');
+        const b=page.locator('.bench-pins .suggested');
+        assert((await b.innerText()).startsWith(source));
+        await b.click();
+        await page.locator('.pin-picker select').selectOption(row==='I²C'?'I2C_1':row);
+        await page.locator('.pin-picker').getByRole('button',{name:port,exact:true}).click();
+      }
+      await page.locator('.lesson.complete').waitFor();
+      await powerIs(false);
+      assert.equal(await page.getByText(/完美完成/).count(),0);
+      await power.click();await powerIs(true);await success();
+      await power.click();await powerIs(false);
+    }
+    const passport=await page.context().newPage();
+    await passport.route('http://127.0.0.1:8194/debug-passport.html',r=>r.fulfill({path:path.join(root,'debug-passport.html')}));
+    await passport.goto(new URL('debug-passport.html',url).href,{waitUntil:'domcontentloaded'});
+    assert.equal(await passport.locator('#repair-count').innerText(),'7 / 7');
+    assert.equal(await passport.locator('#passport-steps input:checked').count(),0);
+    await passport.close();
+    await click('關卡挑戰');
+    console.log('PASS V2 preview isolation, lens, trace, unplug, power, 7 repair cases and passport');
     const allLevels=await page.locator('aside button.text-left').allTextContents();
     assert.equal(allLevels.length,10);
     const signalRows={btn_g:33,led_g:16,btn_y:34,led_y:17,btn_r:35,led_r:18,buzzer:13,potentiometer:32,
@@ -225,7 +300,7 @@ const snap = name => path.join(artifacts, name+'.png');
     await page.locator('.pin-picker button').nth(1).tap();
     await count(2);
     assert(await canvas.evaluate(c=>c.width>0&&c.getBoundingClientRect().right<=innerWidth));
-    await page.evaluate(()=>document.querySelector('.bench-host canvas').dispatchEvent(new Event('webglcontextlost')));
+    await page.evaluate(()=>document.querySelector('.bench-host > canvas').dispatchEvent(new Event('webglcontextlost')));
     await page.getByText(/無法啟動 3D/).waitFor();
     await page.waitForFunction(()=>document.querySelectorAll('#workspace-container svg g').length===2);
     assert.deepEqual(errors,[]);

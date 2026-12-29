@@ -50,8 +50,7 @@
 .bench-target {pointer-events:none;position:absolute;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 3px #168bfa,0 0 12px 4px #2192ef88;transform:translate(-50%,-50%);width:17px;height:17px}
 .bench-target.chosen {box-shadow:0 0 0 3px #ffab00,0 0 9px 6px #ffb90580}
 .bench-host svg {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.bench-bar .lesson-toggle {background:#0866c0;color:white;border-color:#0866c0}
-.bench-bar .lesson-toggle[aria-pressed=true] {color:#075bb1;background:#e8f3ff}
+
 .lesson {position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 16px 12px;background:#eef7ff;color:#34546e;border-top:1px solid #d6e8fa}
 .lesson-step b {display:inline-block;background:#d7ebff;color:#104f96;padding:2px 8px;border-radius:6px;margin:0 5px 3px 0}
 .lesson-step strong {display:inline-block;font-size:15px;color:#063f79;margin-left:6px}
@@ -112,4 +111,70 @@
  .wiring-app header {padding:2px 6px}
  .bench-bar,.bench-panel {padding:3px 8px}
  .bench-notices {max-height:20%}
+}
+/* Lab controls stay outside the WebGL hit surface. */
+.workspace-tabs,.mode-tabs {display:flex;align-items:center;background:#e9eff6;border-radius:11px;gap:2px;padding:3px}
+.workspace-tabs {margin:16px 12px 0}
+.workspace-tabs button,.bench-bar .mode-tabs button {flex:1;font-size:13px;font-weight:650;white-space:nowrap;color:#485e75;border:0;padding:7px 9px;border-radius:8px}
+.workspace-tabs button[aria-pressed=true],.mode-tabs button[aria-pressed=true] {color:#0657aa;background:white;box-shadow:0 1px 4px #17476725}
+.wiring-app button:disabled {opacity:.48;cursor:not-allowed}
+.lab-power {font-size:14px;font-weight:650;padding:7px 14px;color:#815018;background:#fff5df;border:1px solid #e7c78b;border-radius:22px;margin-left:auto;white-space:nowrap}
+.lab-power[aria-pressed=true] {background:#e0f8ec;color:#086441;border-color:#96d5b9}
+.lab-power span {font-size:17px;vertical-align:middle;margin-right:4px}
+.fault-list {margin:0 14px;font-size:14px}
+.fault-list h3 {font-weight:750;color:#975119}
+.fault-list p {margin:5px 0 14px;color:#536073;font-size:13px}
+.fault-list button {display:block;text-align:left;width:100%;border:1px solid #e4e8ef;padding:11px 14px;border-radius:10px;background:#fff;margin:5px 0;font-weight:600}
+.fault-list button[aria-pressed=true],.fault-list button:hover {color:#0457aa;background:#e3f0ff;border-color:#9ec4ed}
+.fault-list a,.bench-notices a {display:inline-block;color:#0857ac;text-decoration:underline;padding:7px 0}
+.bench-notices .blocked {width:100%;background:#fff0e7;border:1px solid #ffc196;color:#9b330b;font-weight:700;font-size:14px}
+.bench-stage {position:relative;display:flex;min-height:0;flex:1}
+.bench-bar {gap:6px;padding:7px 12px}
+.bench-stage .view-options {position:absolute;top:9px;left:10px;display:flex;gap:4px;pointer-events:none}
+.view-options button,.trace-row button,.trace-row select {pointer-events:auto;padding:5px 9px;background:#ffffffed;border-radius:8px;border:1px solid #cad7e6;font-weight:600;font-size:12px;box-shadow:0 1px 3px #1c456812}
+.view-options button[aria-pressed=true] {color:#0956a3;border-color:#8bb9ee}
+.view-options button[aria-pressed=true]::before {content:"✓ ";}
+.pin-lens,.wire-label {pointer-events:none;position:absolute;z-index:3}
+.pin-lens {width:110px;height:110px;border-radius:100%;border:3px solid white;overflow:hidden;box-shadow:0 0 0 2px #4288c9,0 4px 20px #0c253b44}
+.wire-label {padding:5px 9px;background:#073b66;color:white;font-size:13px;font-weight:650;border-radius:7px;white-space:nowrap}
+.trace-row {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;padding:5px;background:#f5f8fc;border-top:1px solid #d6e2ee;color:#415a73;font-size:12px}
+.trace-row select {max-width:52%;color:#074d97}
+.trace-row .unplug {color:#af293b}
+.lesson.preview {background:#f3f1ff}
+.lesson.preview b {background:#e2dcff;color:#45318d}
+@media(prefers-reduced-motion:no-preference) {
+ .bench-host:not(.still) .wire-demo circle {animation:pin-breathe 1.5s ease-in-out infinite alternate}
+ @keyframes pin-breathe {from{stroke-width:2;fill-opacity:.25}to{stroke-width:4;fill-opacity:.9}}
+}
+@media(max-width:1150px) {
+ .bench-bar .mode-tabs button,.bench-bar button {padding:6px;font-size:12px}
+ .bench-tools {margin-left:auto}
+}
+@media(max-width:960px) {
+ .wiring-app header .lab-power {margin-left:0;order:1;font-size:12px;padding:4px 9px}
+ .lab-power span {font-size:14px;margin-right:1px}
+ .bench-bar {padding:4px 6px}
+ .bench-help {display:none}
+ .bench-mobile {gap:4px}
+ .bench-panel {max-height:32%}
+ .bench-stage .view-options {top:5px;left:6px}
+ .trace-row select,.trace-row button,.view-options button {font-size:11px;padding:4px 6px}
+ .trace-row span {display:none}
+ .lesson-controls {flex-direction:row;flex-wrap:wrap;max-width:108px;justify-content:flex-end}
+ .lesson-controls button {padding:4px 6px;min-width:0}
+ .bench-status button {max-width:134px}
+}
+@media(max-width:540px){
+ .bench-tools {gap:2px}
+ .bench-tools button {padding:4px}
+ .bench-status {max-width:32%}
+ .bench-status button {max-width:100%}
+ .bench-bar .mode-tabs button {font-size:11px}
+ .wiring-app header h1 {flex:1;font-size:13px}
+ .bench-switch button,.bench-menu {padding:5px 8px}
+ .bench-stage .view-options button {padding:3px 5px}
+}
+@media(max-height:650px){
+ .in-3d .bench {min-height:415px}
+ .in-3d .wiring-body main {overflow-y:auto}
 }

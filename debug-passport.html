@@ -60,6 +60,12 @@
           <div data-badge="6" class="badge rounded-xl border border-slate-200 bg-slate-50 p-4 opacity-40 grayscale transition-all"><b class="block text-slate-700">🧭 資源導航員</b><span class="text-xs text-slate-500">完成 6 個檢查步驟</span></div>
           <div data-badge="7" class="badge rounded-xl border border-slate-200 bg-slate-50 p-4 opacity-40 grayscale transition-all"><b class="block text-slate-700">🏆 自主除錯者</b><span class="text-xs text-slate-500">完成全部步驟並留下解法</span></div>
         </div>
+        <section class="mt-6 rounded-xl border border-sky-200 bg-sky-50 p-4">
+          <h3 class="font-bold text-sky-900">3D 故障排除 <span id="repair-count"></span></h3>
+          <p class="my-2 text-sm text-slate-600">修好並通過模擬通電檢查，便可收集關卡章。這些章與上方的自評分開記錄。</p>
+          <div id="repair-stamps" class="mb-3 flex flex-wrap gap-1"></div>
+          <a href="circuit.html#repair" class="text-sm font-bold text-sky-800 underline">前往故障排除 →</a>
+        </section>
         <button id="reset-passport" type="button" class="mt-6 w-full rounded-lg border border-slate-300 py-2 text-sm font-bold text-slate-500 transition-colors hover:bg-slate-50">重設這次紀錄</button>
         <p class="mt-4 text-center text-xs text-slate-400">紀錄只暫存在這台裝置的瀏覽器。</p>
       </aside>
@@ -67,6 +73,23 @@
   </main>
 
   <script>
+    function showRepairs() {
+      const stamps = document.getElementById('repair-stamps');
+      stamps.replaceChildren();
+      let count = 0;
+      for (let i=1;i<=7;i++) {
+        let done = false;
+        try { done = localStorage.getItem('esp32-repair-fault-'+i)==='done'; } catch {}
+        if (done) count++;
+        const stamp = document.createElement('span');
+        stamp.className = 'rounded-lg px-2 py-1 text-xs font-bold '+(done?'bg-emerald-700 text-white':'bg-white text-slate-500');
+        stamp.textContent = (done?'✓ ':'')+(i===7?'魔王關':'第 '+i+' 關');
+        stamps.append(stamp);
+      }
+      document.getElementById('repair-count').textContent = count+' / 7';
+    }
+    showRepairs();
+    window.addEventListener('storage',showRepairs);
     const passportKey = 'esp32-debug-passport-v1';
     const checks = [...document.querySelectorAll('[data-step]')];
     const note = document.getElementById('debug-note');
@@ -79,7 +102,7 @@
     function savePassport() {
       const data = { note: note.value };
       checks.forEach(check => data[check.dataset.step] = check.checked);
-      localStorage.setItem(passportKey, JSON.stringify(data));
+      try { localStorage.setItem(passportKey, JSON.stringify(data)); } catch {}
     }
     function updatePassport() {
       const complete = checks.filter(check => check.checked).length;
@@ -98,10 +121,14 @@
     checks.forEach(check => check.addEventListener('change', updatePassport));
     note.addEventListener('input', updatePassport);
     document.getElementById('reset-passport').addEventListener('click', () => {
-      if (!window.confirm('確定要重設這次的除錯紀錄嗎？')) return;
+      if (!window.confirm('確定要重設自評、筆記及 3D 故障關卡章嗎？')) return;
       checks.forEach(check => check.checked = false);
       note.value = '';
-      localStorage.removeItem(passportKey);
+      try {
+        localStorage.removeItem(passportKey);
+        for (let i=1;i<=7;i++) localStorage.removeItem('esp32-repair-fault-'+i);
+      } catch {}
+      showRepairs();
       updatePassport();
     });
     updatePassport();

@@ -552,8 +552,7 @@ window.createWiringBench = async function (host, left, right, onFailure) {
   const guide=document.createElementNS(svg.namespaceURI,'line');
   guide.setAttribute('stroke-width','3');guide.setAttribute('stroke-dasharray','7 4');
   svg.append(guide);host.append(canvas,svg);
-  // The lesson is projected from the same 3D pins as hit testing. Only the SVG
-  // stroke animates; no WebGL redraws or simulated wires are needed per frame.
+  // Project the lesson from the same 3D pins used for hit testing.
   const demo=document.createElementNS(svg.namespaceURI,'g');
   demo.setAttribute('class','wire-demo');
   demo.setAttribute('aria-hidden','true');
@@ -571,7 +570,7 @@ window.createWiringBench = async function (host, left, right, onFailure) {
   const head=marker('path',{fill:'none',stroke:'#ffb518','stroke-width':10,'stroke-linecap':'round',pathLength:100,'stroke-dasharray':'0 200'});
   let motion=[];
   function drawLesson(){
-    const step=props?.lesson?.step;
+    const step=props?.step;
     const start=step && pins.get(step.mod.instanceId+':'+step.pin);
     const end=step && pins.get(step.target);
     demo.style.display=start && end ? '' : 'none';
@@ -589,15 +588,78 @@ window.createWiringBench = async function (host, left, right, onFailure) {
       ends[i].setAttribute('cy',pin.point.y);
     });
   }
+  // Let the two plug bodies follow the projected path, without inserting practice wires.
+  const plugs = new T.Group();
+  scene.add(plugs);
+  const plugA=new T.Group(), plugB=new T.Group();
+  plugs.add(plugA,plugB);
+  for (const group of [plugA,plugB]) {
+    connector(group,V(0,0,0),paint('#168be3'));
+    group.children.forEach(m=>m.castShadow=false);
+  }
+  const sampleWire=mesh(plugs,new T.BufferGeometry(),paint('#168be3'),0,0,0);
+  sampleWire.castShadow=false;
+  plugs.visible=false;
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+  let frame=0, lastTime=0;
+  function showPlugs(t){
+    const {step}=props;
+    const a=world(pins.get(step.mod.instanceId+':'+step.pin));
+    const b=world(pins.get(step.target));
+    const f=clamp((t-.18)/.56,0,1);
+    plugA.position.set(a.x,3*(1-clamp(t/.18,0,1)),a.z);
+    plugB.position.copy(a).lerp(b,f);
+    plugB.position.y=3*(1-clamp((t-.74)/.16,0,1))+Math.sin(f*Math.PI)*1.6;
+    plugs.visible=true;
+    plugB.visible=t>.18;
+    sampleWire.visible=plugB.visible;
+    if(sampleWire.visible){
+      const start=plugA.position.clone().add(V(0,2.91,0));
+      const end=plugB.position.clone().add(V(0,2.91,0));
+      const rise=V(0,clamp(start.distanceTo(end)*.32,1.4,6),0);
+      const curve=new T.CubicBezierCurve3(start,start.clone().add(rise),end.clone().add(rise),end);
+      sampleWire.geometry.dispose();
+      sampleWire.geometry=new T.TubeGeometry(curve,24,.113,7,false);
+    }
+  }
+  function animateLesson(now) {
+    if(dead || !props.step || props.paused || !motion.length)return;
+    const t=Math.min(1,(motion[0].currentTime||0)/3200);
+    if(t>=1){
+      plugs.visible=false;
+      if(props.watching)props.advance();
+      else {
+        trail.style.visibility=head.style.visibility='hidden';
+        render();
+      }
+      return;
+    }
+    if(now-lastTime>40 && !reduced.matches){
+      lastTime=now;
+      showPlugs(t);
+      render();
+    }
+    frame=requestAnimationFrame(animateLesson);
+  }
   function replay(){
+    cancelAnimationFrame(frame);
     for(const animation of motion)animation.cancel();
     motion=[];
-    if(!props.lesson?.step){demo.style.display='none';return}
-    fit(true);
+    plugs.visible=false;
+    trail.style.visibility=head.style.visibility='visible';
+    hideTip();
+    if(!props.step){demo.style.display='none';fit(true);return}
+    if(props.focusOn)framePair(props.step.mod.instanceId,props.step.pin,props.step.target);
+    else render();
+    const step=props.step;
+    sampleWire.material=paint(step.mod.pins.find(p=>p.id===step.pin).color);
+    for(const plug of [plugA,plugB])plug.children[3].material=sampleWire.material;
     if(props.paused)return;
-    const timing={duration:2600,iterations:Infinity,easing:'ease-in-out'};
-    motion=[trail.animate({strokeDashoffset:[100,0,0],offset:[0,.76,1]},timing),
-      head.animate({strokeDashoffset:[0,-100,-100],offset:[0,.76,1]},timing)];
+    const timing={duration:3200,fill:'forwards'};
+    const offsets=[0,.18,.74,1];
+    motion=[trail.animate({strokeDashoffset:[100,100,0,0],offset:offsets},timing),
+      head.animate({strokeDashoffset:[0,0,-100,-100],offset:offsets},timing)];
+    frame=requestAnimationFrame(animateLesson);
   }
   const ray=new T.Raycaster(), focus=V(0,0,0), planeY=new T.Plane(V(0,1,0),0);
   let width=0,height=0,scale=1,yaw=-.20,tilt=.53,zoom=1,props,drag,dead=false;
@@ -624,19 +686,42 @@ window.createWiringBench = async function (host, left, right, onFailure) {
     group.clear();
   }
 
+  function connector(parent,p,jacket){
+    box(parent,p.x,1.78,p.z,.62,1.85,.62,'#16191d');
+    box(parent,p.x,2.45,p.z,.65,.28,.65,'#30343a');
+    box(parent,p.x,1.68,p.z+.316,.28,.35,.033,'#a5a190');
+    disc(parent,p.x,2.77,p.z,.174,.39,jacket);
+  }
+  // Detached groups are visual only. The actual circuit is disconnected immediately.
+  const lifting=new Map();
+  function liftCable(id){
+    const group=cables.children.find(g=>g.name===id);
+    if(!group || reduced.matches)return;
+    scene.add(group);
+    group.traverse(m=>m.castShadow=false);
+    const start=performance.now();
+    function lift(now){
+      if(dead)return;
+      const t=clamp((now-start)/430,0,1);
+      group.position.y=t*3.5;
+      if(t<1) lifting.set(group,requestAnimationFrame(lift));
+      else {scene.remove(group);release(group);lifting.delete(group)}
+      render();
+    }
+    lifting.set(group,requestAnimationFrame(lift));
+  }
   function route(){
     renderer.shadowMap.needsUpdate=true;
     release(cables);
     for(const c of props.connections){
       const m=pins.get(c.moduleId+':'+c.modulePin),end=pins.get(c.shieldPin);
       if(!m||!end)continue;
+      const group=new T.Group();
+      group.name=c.id;cables.add(group);
       const a=world(m),b=world(end);
       const jacket=paint(c.color);
       for(const p of [a,b]){
-        box(cables,p.x,1.78,p.z,.62,1.85,.62,'#16191d');
-        box(cables,p.x,2.45,p.z,.65,.28,.65,'#30343a');
-        box(cables,p.x,1.68,p.z+.316,.28,.35,.033,'#a5a190');
-        disc(cables,p.x,2.77,p.z,.174,.39,jacket);
+        connector(group,p,jacket);
         p.y=2.91;
       }
       const lane=props.modules.find(mod=>mod.instanceId===c.moduleId).pins.findIndex(pin=>pin.id===c.modulePin);
@@ -646,8 +731,17 @@ window.createWiringBench = async function (host, left, right, onFailure) {
         a.clone().lerp(b,.24).add(V(0,rise*.66,bend)),
         a.clone().lerp(b,.69).add(V(0,rise*.78,bend)),
         b.clone().add(V(0,.62,0)),b]);
-      const wire=mesh(cables,new T.TubeGeometry(curve,40,.116,9,false),jacket,0,0,0);
+      const highlighted=props.trace===c.id;
+      const wire=mesh(group,new T.TubeGeometry(curve,40,highlighted ? .155:.116,9,false),jacket,0,0,0);
       wire.userData.wire=c;
+      const fade=props.trace ? !highlighted : !!props.step;
+      if(fade || highlighted) for(const part of group.children){
+        part.material=part.material.clone();
+        if(fade){
+          part.material.transparent=true;part.material.opacity=.25;
+          part.material.depthWrite=false;part.castShadow=false;
+        }else part.material.emissive.set('#0063a9');
+      }
     }
   }
   function place(el,point) {
@@ -667,6 +761,7 @@ window.createWiringBench = async function (host, left, right, onFailure) {
       if(same(pin,props?.active)){chosen.hidden=false;place(chosen,pin.point)}
     }
     drawLesson();
+    traceLabels();
     for(const {group,tag,mod} of modules.values()){
       const pos=project(group.position);
       const bottom=Math.max(...[-4,4].flatMap(x=>[-2.65,2.65].map(z=>project(group.position.clone().add(V(x,0,z))).y)));
@@ -690,6 +785,53 @@ window.createWiringBench = async function (host, left, right, onFailure) {
     camera.right=width/(2*scale);camera.left=-camera.right;
     camera.top=height/(2*scale);camera.bottom=-camera.top;
     camera.updateProjectionMatrix();render();
+  }
+  // Frame both endpoints, including headroom for the moving plugs.
+  function framePair(id,pin,target){
+    const a=world(pins.get(id+':'+pin)),b=world(pins.get(target));
+    zoom=1;
+    yaw=-.13;
+    tilt=.57;
+    focus.copy(a).lerp(b,.5);
+    focus.y=3;
+    fit();
+    const from=project(a),to=project(b);
+    zoom=clamp(Math.min(width/(Math.abs(from.x-to.x)+scale*10),
+      height/(Math.abs(from.y-to.y)+scale*11)),.6,6);
+    fit();
+  }
+  const magnifier=element('pin-lens');
+  const glass=document.createElement('canvas');
+  glass.width=glass.height=220;
+  magnifier.append(glass);
+  magnifier.hidden=true;
+  // Copy immediately after rendering, before WebGL discards the back buffer.
+  function magnify(pin){
+    magnifier.hidden=!props.lens || !pin;
+    if(magnifier.hidden)return;
+    const {x,y}=pin.point;
+    const ctx=glass.getContext('2d');
+    const px=renderer.getPixelRatio(),size=clamp(scale*3.7,34,65)*px;
+    renderer.render(scene,camera);
+    ctx.fillStyle='#f0f6fb';ctx.fillRect(0,0,220,220);
+    ctx.drawImage(canvas,x*px-size/2,y*px-size/2,size,size,0,0,220,220);
+    ctx.beginPath();ctx.arc(110,110,20,0,Math.PI*2);
+    ctx.strokeStyle='#fff';ctx.lineWidth=9;ctx.stroke();
+    ctx.strokeStyle='#006ae2';ctx.lineWidth=5;ctx.stroke();
+    place(magnifier,{x:clamp(x>width/2?x-138:x+28,4,width-116),y:clamp(y-116,4,height-116)});
+  }
+  const markers=[element('wire-label'),element('wire-label')];
+  function traceLabels(){
+    const c=props.connections.find(w=>w.id===props.trace);
+    for(const label of markers)label.hidden=!c;
+    if(!c)return;
+    const from=pins.get(c.moduleId+':'+c.modulePin),to=pins.get(c.shieldPin);
+    [from,to].forEach((pin,i)=>{
+      const label=markers[i],p=pin.point;
+      label.textContent=pin.name;
+      place(label,{x:clamp(p.x-label.offsetWidth/2,2,width-label.offsetWidth-2),
+        y:clamp(i?p.y+14:p.y-43,2,height-30)});
+    });
   }
   function adjust(action){
     hideTip();
@@ -729,8 +871,12 @@ window.createWiringBench = async function (host, left, right, onFailure) {
         });
       }
     }
-    if(layout||props.connections!==prev?.connections)route();
-    let changed=layout||prev?.active!==props.active||prev?.current!==props.current||prev?.connections!==props.connections;
+    const tracking=prev?.trace!==props.trace;
+    const newStep=prev?.step!==props.step;
+    const needsRoute=layout || props.connections!==prev?.connections || tracking || newStep;
+    if(prev?.trace && !layout && !props.watching && !props.connections.some(c=>c.id===prev.trace))liftCable(prev.trace);
+    if(needsRoute)route();
+    let changed=needsRoute || prev?.active!==props.active || prev?.current!==props.current;
     for(const [id,item] of modules){
       const s=props.simulate[id],v=props.interactions[id]??item.mod.sensor?.default;
       const key=JSON.stringify([s,v]);
@@ -740,15 +886,28 @@ window.createWiringBench = async function (host, left, right, onFailure) {
     }
     if(!props.active&&!drag?.pin)guide.setAttribute('stroke','none');
     if(changed)renderer.shadowMap.needsUpdate=true;
+    host.classList.toggle('still',props.paused);
+    if(!props.lens)magnifier.hidden=true;
     if(layout)fit(true);else if(changed)render();
-    if(prev?.lesson?.step!==props.lesson?.step)replay();
-    else if(prev?.paused!==props.paused){
+    if(newStep || prev?.round!==props.round || (prev?.focusOn!==props.focusOn && props.step))replay();
+    else if(prev?.paused!==props.paused && props.step){
+      cancelAnimationFrame(frame);
       if(!motion.length && !props.paused)replay();
-      else for(const anim of motion)props.paused?anim.pause():anim.play();
+      else {
+        for(const anim of motion)props.paused?anim.pause():anim.play();
+        if(!props.paused)frame=requestAnimationFrame(animateLesson);
+      }
+    }
+    if(tracking && props.focusOn && (!newStep || props.trace)){
+      const c=props.connections.find(w=>w.id===props.trace);
+      if(c)framePair(c.moduleId,c.modulePin,c.shieldPin);
+      else if(props.step)framePair(props.step.mod.instanceId,props.step.pin,props.step.target);
+      else fit(true);
     }
   }
   function hit(p){
-    let closest=null,dist=clamp(scale*.49,6,20);
+    const snap=drag?.pin || props.active;
+    let closest=null,dist=snap?clamp(scale*.72,12,28):clamp(scale*.49,6,20);
     for(const pin of pins.values()){
       const d=Math.hypot(p.x-pin.point.x,p.y-pin.point.y);
       if(d<dist){closest=pin;dist=d}
@@ -762,18 +921,22 @@ window.createWiringBench = async function (host, left, right, onFailure) {
     }
     return {};
   }
-  function hideTip(){tip.hidden=hover.hidden=true;canvas.style.cursor='grab'}
+  function hideTip(){magnifier.hidden=tip.hidden=hover.hidden=true;canvas.style.cursor='grab'}
   function showTip(p,target){
     const {pin,wire,item}=target;
     hover.hidden=!pin;
+    magnify(pin);
     if(pin)place(hover,pin.point);
-    const message=pin?.name || (wire?'拆線 · '+wire.modulePin+' → '+wire.shieldPin:
+    const message=pin?.name || (wire?'追蹤 · '+wire.modulePin+' → '+wire.shieldPin:
       item?item.mod.name+' · 點選或拖曳移動':'');
     tip.hidden=!message;
     canvas.style.cursor=pin||wire?'pointer':item?'move':'grab';
     if(message){
       tip.textContent=message;
-      place(tip,{x:clamp(p.x+12,4,width-tip.offsetWidth-4),y:p.y>50?p.y-45:p.y+19});
+      const withLens=!magnifier.hidden;
+      const y=withLens ? (p.y<height-58?p.y+18:p.y-46) : (p.y>50?p.y-45:p.y+19);
+      const x=withLens ? p.x-tip.offsetWidth/2 : p.x+12;
+      place(tip,{x:clamp(x,4,width-tip.offsetWidth-4),y});
     }
     const start=drag?.pin||props.active;
     const origin=start&&pins.get(start.moduleId?start.moduleId+':'+start.id:start.id);
@@ -806,13 +969,13 @@ window.createWiringBench = async function (host, left, right, onFailure) {
     if(touches.size>1){
       finishPress();drag=null;pinch=distance();hideTip();guide.setAttribute('stroke','none');return;
     }
-    const target=e.button||e.shiftKey?{pan:true}:hit(p);
+    const target=e.button||e.shiftKey||props.watching?{pan:true}:hit(p);
     drag={...target,p,last:p,origin:cast(p)};
     if(target.item){
       const {mod,group}=target.item;
       props.select(mod.instanceId);
       drag.start=group.position.clone();
-      if(mod.validate(props.connections.filter(c=>c.moduleId===mod.instanceId)).success &&
+      if(props.powered && mod.validate(props.connections.filter(c=>c.moduleId===mod.instanceId)).success &&
           (mod.id.startsWith('btn_')||mod.id==='buzzer')){
         drag.press=true;props.interact(mod.instanceId,true);
       }
@@ -870,7 +1033,7 @@ window.createWiringBench = async function (host, left, right, onFailure) {
         }
       }else if(!drag.moved){
         if(drag.pin)clickPin(drag.pin);
-        else if(drag.wire)props.removeWire(drag.wire.id);
+        else if(drag.wire)props.track(drag.wire);
         else if(drag.item?.mod.id==='ws2812'){
           const m=drag.item.mod;
           if(props.simulate[m.instanceId])props.interact(m.instanceId,true,'ws2812_trigger');
@@ -905,6 +1068,9 @@ window.createWiringBench = async function (host, left, right, onFailure) {
   resize.observe(host);
   return {update,camera:adjust,replay,dispose(){
     for(const anim of motion)anim.cancel();
+    cancelAnimationFrame(frame);
+    for(const handle of lifting.values())cancelAnimationFrame(handle);
+    lifting.clear();
     dead=true;resize.disconnect();
     for(const [name,fn] of Object.entries(listeners))canvas.removeEventListener(name,fn);
     release(scene,true);
