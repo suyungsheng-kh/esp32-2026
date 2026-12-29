@@ -54,9 +54,13 @@ window.createWiringBench = async function (host, left, right, onFailure) {
   const plane = new T.PlaneGeometry(), materials = new Map();
   const shared=new Set();
   function paint(color) {
-    if (!materials.has(color)) materials.set(color,new T.MeshStandardMaterial({
-      color,roughness:color===silver ? .29 : .49,metalness:[silver,gold].includes(color) ? .72 : .09
-    }));
+    if (!materials.has(color)) {
+      const metal=color===silver||color===gold;
+      const plastic=[black,dark,'#16191d','#191c21'].includes(color);
+      const profile=metal ? {metalness:.86,roughness:color===gold ? .26:.34,envMapIntensity:1.24}
+        : plastic ? {metalness:.04,roughness:.68} : {metalness:.12,roughness:.44};
+      materials.set(color,new T.MeshStandardMaterial({color,...profile}));
+    }
     shared.add(materials.get(color));
     return materials.get(color);
   }
@@ -132,6 +136,17 @@ window.createWiringBench = async function (host, left, right, onFailure) {
     },256,256);
     slab(parent,x,.235,z,w,.23,d,.22,color,holes,.021);
     for(const [dx,dz,r] of holes)rim(parent,x+dx,.353,z+dz,r+.048,.051,silver);
+    // Exposed annular pads, plated vias and fine solder-mask traces.
+    for(const side of [-1,1]){
+      const edge=z+side*(d/2-.29);
+      for(let k=0;k<3;k++){
+        const vx=x+side*(w*.20-k*.23);
+        disc(parent,vx,.36,edge,.084,.023,'#bd9759');
+        disc(parent,vx,.376,edge,.041,.016,'#302c26');
+        box(parent,vx,.355,edge-side*.38,.042,.008,.7,'#5c655a');
+        box(parent,vx-side*.18,.355,edge-side*.9,.043,.008,.52,'#5c655a').rotation.y=.785;
+      }
+    }
   }
   const corners=(x,z,r)=>[-1,1].flatMap(i=>[-1,1].map(j=>[i*x,j*z,r]));
   function screw(parent,x,y,z,r){
@@ -172,6 +187,8 @@ window.createWiringBench = async function (host, left, right, onFailure) {
     if(disabled){box(parent,x,.86,z,.35,.02,.35,'#111419');return}
     box(parent,x,.868,z,.51,.04,.51,color);
     box(parent,x,1.21,z,.205,.77,.205,gold);
+    disc(parent,x,.908,z,.219,.052,'#b78b49');
+    disc(parent,x,.937,z,.168,.025,silver);
     box(parent,x,1.625,z,.16,.06,.16,'#fff0bc');
     pins.set(key,{key,id,color,parent,local:V(x,1.64,z),moduleId:mod?.instanceId,
       name:mod?mod.name+' · '+id:id.replace('I2C_1_','I²C · ').replace('_',' · ')});
@@ -293,7 +310,10 @@ window.createWiringBench = async function (host, left, right, onFailure) {
   box(board,-4.63,2.132,7.84,1.02,.03,.29,dark);
   label(board,'5V  V  3V3',-5.06,.38,6.67,3.34,.59);
   label(board,'PWR',-7.58,.38,9.18,1.37,.52);
-  smd(board,-7.58,10.07,true,.35,'#ff3c22');
+  smd(board,-7.58,10.07,true,.35,'#702d23');
+  const powerLamp=box(board,-7.58,.537,10.07,.23,.1,.34,
+    new T.MeshStandardMaterial({color:'#722b1b',emissive:'#ff4e1c',emissiveIntensity:0}));
+  powerLamp.userData.live=true;
   box(board,6.26,1.35,9.34,2.85,2.05,3.64,'#16181e');
   disc(board,6.26,1.76,10.39,1.43,3.04,'#191d21').rotation.x=Math.PI/2;
   disc(board,6.26,1.76,11.94,1.07,.08,'#07080c').rotation.x=Math.PI/2;
@@ -336,6 +356,12 @@ window.createWiringBench = async function (host, left, right, onFailure) {
       const z=(i-(mod.pins.length-1)/2)*(wide? .91:1.04);
       post(group,headerX,z,p.id,p.color,mod);
       if(!bare)label(group,p.id,headerX+side*(wide ? .88:1.04),.39,z,wide ? .78:1.07,.54,wide?white:'#ffde71');
+      if(!bare) {
+        const via=headerX+side*1.73;
+        disc(group,via,.361,z,.096,.019,gold);
+        disc(group,via,.376,z,.052,.015,black);
+        box(group,via+side*.27,.357,z,.56,.01,.048,'#796747');
+      }
       else label(group,p.id,headerX,.9,z+.31,.79,.26);
     });
     const part=new T.Group();
@@ -353,6 +379,10 @@ window.createWiringBench = async function (host, left, right, onFailure) {
     }
     if(id.startsWith('led_')){
       cap(1.02,.19,'#e5d698');
+      // Lead frame and die visible through the tinted epoxy lens.
+      box(part,.26,1.54,0,.48,.27,.38,silver);
+      disc(part,.26,1.7,0,.14,.05,'#ffe4a1');
+      hose(part,[[-.31,1.46,0],[-.22,1.92,0],[.08,1.9,0],[.26,1.75,0]],.023,gold);
       for(let i of [-1,1])box(part,i*.31,1.05,0,.17,1.23,.2,silver);
       const mat=new T.MeshPhysicalMaterial({color:ink,roughness:.19,clearcoat:1,
         transparent:true,opacity:.86});
@@ -430,6 +460,7 @@ window.createWiringBench = async function (host, left, right, onFailure) {
       for(const y of [.27,3.21,3.84])slab(part,0,y,0,4.23,.25,2.63,.09,blue);
       for(const i of [-1,1]){
         slab(part,i*2.43,3.07,0,.97,.32,2.54,.11,blue,[[i*.07,0,.215]]);
+      for(const x of [-1.81,1.81])for(const z of [-1.04,1.04])screw(part,x,3.99,z,.137);
         for(const j of [-1,1])disc(part,i*1.89,1.94,j*1.13,.145,3.68,edge);
       }
       box(part,0,1.66,1.334,3.41,1.78,.038,'#1f1f27');
@@ -502,6 +533,8 @@ window.createWiringBench = async function (host, left, right, onFailure) {
       for(let i=-1.5;i<2;i++)disc(part,i*.57,.416,1.89,.16,.13,silver);
     }else if(id==='dht'){
       slab(part,0,.991,0,3.32,1.29,3.42,.156,'#119fd8');
+      for(const side of [-1,1])for(let i=-3;i<=3;i++)
+        box(part,i*.375,1.05,side*1.716,.166,.69,.027,'#087bae');
       slab(part,0,1.65,0,2.93,.06,3.02,.105,'#086594',[],.014);
       for(let i=-2;i<=2;i++)box(part,i*.5,1.73,0,.138,.135,3.07,'#27b6ee');
       for(let i=-2;i<=2;i++)box(part,0,1.728,i*.52,3.04,.13,.148,'#27b6ee');
@@ -516,6 +549,8 @@ window.createWiringBench = async function (host, left, right, onFailure) {
         disc(part,x,1.94,1.61,.424,.04,dark);
         screw(part,x,1.95,1.61,.36);
         box(part,x,1.03,2.31,.73,.68,.043,black);
+        box(part,x,1.02,2.34,.55,.39,.028,'#947646');
+        box(part,x,1.06,2.36,.43,.19,.022,'#303236');
       }
       const dot=lamp(-2.04,-1.53,'#df3920');
       record.sync=s=>dot.material.emissive.set(s?.active?'#fc5c13':'#000');
@@ -539,6 +574,7 @@ window.createWiringBench = async function (host, left, right, onFailure) {
       harness([-.35,.45,0],['#1e2225','#cf2923','#ecb51c']);
       disc(group,-.2,.5,0,.47,1.57,black).rotation.z=Math.PI/2;
       disc(group,2.16,.5,0,.499,3.52,silver).rotation.z=Math.PI/2;
+      for(const x of [.54,.67,3.76])disc(group,x,.5,0,.504,.045,'#929fa7').rotation.z=Math.PI/2;
       mesh(group,new T.SphereGeometry(.49,20,12),paint(silver),3.9,.5,0);
       for(let i=0;i<4;i++)disc(group,-.74+i*.25,.5,0,.5,.102,'#34373c').rotation.z=Math.PI/2;
     }
@@ -875,8 +911,12 @@ window.createWiringBench = async function (host, left, right, onFailure) {
     const newStep=prev?.step!==props.step;
     const needsRoute=layout || props.connections!==prev?.connections || tracking || newStep;
     if(prev?.trace && !layout && !props.watching && !props.connections.some(c=>c.id===prev.trace))liftCable(prev.trace);
+    if(prev?.powered!==props.powered){
+      powerLamp.material.emissiveIntensity=props.powered?2.4:0;
+      powerLamp.material.color.set(props.powered?'#ff703a':'#722b1b');
+    }
     if(needsRoute)route();
-    let changed=needsRoute || prev?.active!==props.active || prev?.current!==props.current;
+    let changed=prev?.powered!==props.powered || needsRoute || prev?.active!==props.active || prev?.current!==props.current;
     for(const [id,item] of modules){
       const s=props.simulate[id],v=props.interactions[id]??item.mod.sensor?.default;
       const key=JSON.stringify([s,v]);
@@ -1066,7 +1106,35 @@ window.createWiringBench = async function (host, left, right, onFailure) {
   for(const [name,fn] of Object.entries(listeners))canvas.addEventListener(name,fn,{passive:false});
   const resize=new ResizeObserver(()=>fit());
   resize.observe(host);
-  return {update,camera:adjust,replay,dispose(){
+  // Render the same live meshes with a separate camera, leaving the student's view intact.
+  function capture(){
+    renderer.render(scene,camera);
+    return canvas;
+  }
+  function portrait(id){
+    const subject=modules.get(id)?.group||board;
+    const hidden=scene.children.filter(o=>o!==subject && o.visible && !o.isLight && o!==floor);
+    const lens=camera.clone();
+    const span=subject===board?26:12;
+    const unit=span/Math.min(width,height);
+    lens.left=-width*unit/2;lens.right=-lens.left;lens.top=height*unit/2;lens.bottom=-lens.top;
+    lens.updateProjectionMatrix();
+    const target=subject.position.clone().add(V(0,1.2,0));
+    lens.position.copy(target).add(V(-13,84,46));lens.lookAt(target);
+    try{
+      hidden.forEach(o=>o.visible=false);
+      renderer.shadowMap.needsUpdate=true;renderer.render(scene,lens);
+      const pic=document.createElement('canvas');
+      const size=Math.min(canvas.width,canvas.height);
+      pic.width=pic.height=Math.min(size,850);
+      pic.getContext('2d').drawImage(canvas,(canvas.width-size)/2,(canvas.height-size)/2,size,size,0,0,pic.width,pic.height);
+      return pic.toDataURL();
+    }finally{
+      hidden.forEach(o=>o.visible=true);
+      renderer.shadowMap.needsUpdate=true;render();
+    }
+  }
+  return {update,camera:adjust,replay,capture,portrait,dispose(){
     for(const anim of motion)anim.cancel();
     cancelAnimationFrame(frame);
     for(const handle of lifting.values())cancelAnimationFrame(handle);

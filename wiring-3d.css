@@ -178,3 +178,51 @@
  .in-3d .bench {min-height:415px}
  .in-3d .wiring-body main {overflow-y:auto}
 }
+.lab-links,.lab-actions,.sheet-head,.resume-bar {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lab-links {margin-left:auto;gap:3px;padding:3px;background:#e8eff7;border-radius:12px}
+.lab-links button,.resume-bar button {color:#145b9c;border-radius:9px;font-size:13px;font-weight:700;padding:7px 10px}
+.lab-links button:hover,.resume-bar button:hover {background:white}
+.wiring-app header .lab-power {margin-left:0}
+.resume-bar {justify-content:center;background:#dbeeff}
+.lab-sheet {margin:auto;width:min(900px,96vw);max-height:91dvh;border:0;border-radius:20px;color:#173752;background:white;padding:0;box-shadow:0 20px 60px #09264444}
+.lab-sheet::backdrop {background:#102c4685;backdrop-filter:blur(3px)}
+.lab-content {padding:24px;line-height:1.65;font-size:14px}
+.sheet-head {justify-content:space-between;border-bottom:1px solid #dce6f1;padding-bottom:12px;margin-bottom:16px}
+.lab-content h2 {font-size:22px;font-weight:750}
+.lab-content h3 {font-size:17px;font-weight:750;margin:20px 0 6px}
+.lab-content .muted,.lab-content small {display:block;color:#526b82;font-size:13px}
+.lab-content button,.lab-content .file-btn,.lab-content select,.lab-content input,.lab-content code {display:inline-block;border:1px solid #c9d9e9;background:#f6faff;border-radius:9px;color:#085aab;padding:7px 11px;font-weight:600;max-width:100%}
+.lab-content .file-btn {background:#1268c8;color:white;cursor:pointer;position:relative;overflow:hidden}
+.lab-content .file-btn input {position:absolute;inset:0;opacity:0;cursor:pointer}
+.lab-content a {color:#0065be;text-decoration:underline}
+.lab-content button:hover {background:#e3f1ff}
+.lab-content input[readonly] {flex:1;min-width:200px}
+.lab-actions {margin:12px 0}
+.compare-grid {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
+.compare-grid figure,.lab-metrics div {border-radius:14px;border:1px solid #d7e4ef;padding:13px;background:#eff5fa;min-width:0}
+.compare-grid figure+figure {background:#fff}
+.compare-grid figcaption {font-weight:650;padding:0 0 8px}
+.compare-grid img {display:block;width:100%;height:min(39vh,326px);object-fit:contain}
+.lab-metrics {display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.lab-metrics b {display:block;font-size:19px;color:#075cac}
+.result-scroll {overflow:auto;max-height:43vh}
+.result-scroll table {width:100%;font-size:13px;text-align:left;white-space:nowrap}
+.result-scroll th,.result-scroll td {padding:9px 7px;border-bottom:1px solid #dce7f3}
+.result-scroll th {background:#eef5ff;position:sticky;top:0}
+@media(max-width:960px){
+ .wiring-app header .lab-links {order:2;width:100%;padding:0}
+ .lab-links button {flex:1;font-size:12px;padding:4px}
+ .lab-content {padding:14px}
+ .lab-metrics {grid-template-columns:repeat(2,1fr)}
+ .compare-grid {gap:6px}
+ .compare-grid figure {padding:7px}
+ .compare-grid img {height:min(36vw,270px)}
+}
+@media print {
+ .wiring-app:has(.lab-sheet[open])>*:not(dialog),.lab-content button,.lab-content .file-btn,.lab-content select,.lab-content input[readonly] {display:none!important}
+ .wiring-app,.lab-sheet[open],.result-scroll {display:block;height:auto!important;width:100%;max-height:none;overflow:visible!important;position:static;box-shadow:none}
+ .lab-sheet::backdrop {background:none}
+ .lab-content {padding:0}
+ .result-scroll tr {break-inside:avoid}
+ .result-scroll table,.result-scroll small {font-size:10px;white-space:normal}
+}

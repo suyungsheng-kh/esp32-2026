@@ -62,7 +62,7 @@
 | `index.html` | 前導課程、G/V/S 接線與安全闖關 | 否 |
 | `day-1.html`～`day-3.html` | 三天的教學頁與互動模擬 | 否 |
 | `day-n.html` | 雲端資料庫延伸課 | 否 |
-| [接線練習器](circuit.html) | 2D／3D 自由接線、10 個挑戰關、7 個故障關與模擬通電，搭配 `wiring-3d.js` 和 `wiring-3d.css` | 否 |
+| [接線練習器](circuit.html) | 2D／3D 自由接線、10 個挑戰關、7 個故障關與模擬通電，實物對照、接線成績與教師派題 | 否 |
 | `pre-power-check.html` | 上電前小組互相檢核卡 | 否 |
 | `debug-passport.html` | 除錯闖關護照與徽章 | 否 |
 | `daily-reflection.html` | 每日三分鐘回饋單；依 `?day=1`、`?day=2`、`?day=3` 切換 | 否 |
@@ -87,7 +87,7 @@
 
 ### 立體接線練習
 
-開啟 [接線練習器](https://suyungsheng-kh.github.io/esp32-2026/circuit.html#3d)，在「自由沙盒」加入模組，或選「關卡挑戰」。同一頁切換 2D 和 3D 會保留已接線材、感測器數值與過關結果。重新整理網頁會清空練習。
+開啟 [接線練習器](https://suyungsheng-kh.github.io/esp32-2026/circuit.html#3d)，在「自由沙盒」加入模組，或選「關卡挑戰」。同一頁切換 2D 和 3D 會保留已接線材、感測器數值與過關結果。接線會暫存在目前瀏覽器，再次開啟可選「繼續上次練習」。只留一份最近的工作區；開始另一題前請先匯出要保留的成果。
 
 - 拖曳桌面旋轉視角，右鍵拖曳平移，滑鼠滾輪縮放。觸控螢幕可用雙指平移或縮放。點「俯視」查看腳位，點「全景」找回整張桌面。
 - 點選模組後按「特寫」，可近看排針、接頭和元件。工作桌上沒有模組時，「特寫」會對準擴充板。
@@ -121,9 +121,30 @@
 
 3D 模型依本課程排針配置繪製，外觀及比例為教學示意。擴充板上的 USB、圓形電源插座及跳線帽用於辨識外觀，沒有模擬供電與切換電壓。實作前仍需核對手上板子的型號、腳位與電壓。
 
-建模時參考了 [ESP32 30 針擴充板](https://gleanntronics.ie/en/products/esp32-devkit-v1-power-expansion-board-for-30-pin-boards-4866.html)、[常見感測模組](https://www.keyestudio.com/products/keyestudio-37-in-1-sensor-kit-upgrade-v30-gift-box-for-arduino-starter-kit-w-37-projects-tutorial-stem-kids-programing)、[SG90 伺服馬達](https://bestarduino.com/p1788/SG90-9G-micro-servo-motor--90-degree-.html)、[HC-SR04 探頭](https://blog.csdn.net/m0_62569287/article/details/128425048)及 [LCD 1602](https://www.robotics.org.za/W23991) 的實物照片。模型由程式繪製，操作時不會載入商品照。
+建模時參考了 [ESP32 30 針擴充板](https://gleanntronics.ie/en/products/esp32-devkit-v1-power-expansion-board-for-30-pin-boards-4866.html)、[常見感測模組](https://www.keyestudio.com/products/keyestudio-37-in-1-sensor-kit-upgrade-v30-gift-box-for-arduino-starter-kit-w-37-projects-tutorial-stem-kids-programing)、[SG90 伺服馬達](https://bestarduino.com/p1788/SG90-9G-micro-servo-motor--90-degree-.html)、[HC-SR04 探頭](https://blog.csdn.net/m0_62569287/article/details/128425048)及 [LCD 1602](https://www.robotics.org.za/W23991) 的實物照片。模型由程式繪製，一般接線不需載入照片。
 
-自行架站時請將 `circuit.html`、`wiring-3d.css`、`wiring-3d.js` 和 `debug-passport.html` 放在同一層。網頁沿用線上 React 等資源，切換 3D 時另載入 Three.js。若無法載入 Three.js 或裝置缺少 WebGL 2，頁面會保留已完成的接線並切回 2D。
+### V2.3 實物對照與 V2.4 接線成績
+
+**實物對照**：先選模組，按「實物對照」查看近照、觀察重點及課程腳位。3D 版會並排顯示模型，可在選單切換擴充板或已加入的器材。18 種模組與擴充板使用 15 組同類器材照片，單色 LED 與按鈕依類別共用。照片不是接線規格書，請以手上版本的標示為準。
+
+參考照片按需從 [Keyestudio 模組教材](https://docs.keyestudio.com/projects/KS0399-KS0400-KS0401/en/latest/KS0399%2C0400%2C0401.html)、[LCD](https://docs.keyestudio.com/projects/KS0061A/en/latest/docs/KS0061A.html)、[土壤感測器](https://docs.keyestudio.com/projects/KS0576/en/latest/docs/2.KidsBlock/KidsBlock.html#soil-moisture-sensor)、[Adafruit 環形燈](https://www.adafruit.com/product/1643)、[微型伺服機](https://www.adafruit.com/product/169)、[防水探頭](https://www.adafruit.com/product/381) 與 [Probots 擴充板](https://probots.co.in/esp-32-wroom-devkitc-30pin-gpio-expansion-board-type-c-usb.html) 載入。圖片權利歸各來源所有，不包含在專案或匯出的成果圖中。來源無法連線時可重試、開啟來源或選用本機 JPG、PNG、WebP（12 MB 以下）；本機照片只在這次視窗使用，不上傳。
+
+**教師派題與收件**（不需要 XMLGrader、API 金鑰或登入）
+
+1. 開啟[教師派題](https://suyungsheng-kh.github.io/esp32-2026/circuit.html#teacher)，選一般或故障關卡及難度。基礎從逐步教學開始、進階使用獨立練習、挑戰再加隨機線色。這是起始設定，不鎖定模式。
+2. 複製網址給學生，例如 [蜂鳴器引導練習](https://suyungsheng-kh.github.io/esp32-2026/circuit.html?task=d1-2&level=guided#3d)。學生開啟「學習紀錄」，輸入班級座號等代號後按「套用代號」。同一派題連結會接續未完成的同一題；已完成則開始新一次練習。
+3. 學生按「檢查接線邏輯」或「模擬通電」驗收，再從「學習紀錄」下載個人 JSON，透過班級平台交回。可另存 CSV 或列印成績單。若忘記先填代號，「套用代號」會更新同一代號的舊紀錄。
+4. 教師按「匯入成績檔」多選學生 JSON，依代號、關卡與驗收日期時間合併重複紀錄。檔案格式錯誤會列出檔名。彙整只在本頁記憶體內，重新整理前請下載 CSV 或列印。
+5. 要交專題成果，可另按「匯出接線圖 PNG」（3D 含當前視圖，2D 為腳位清單），或按「備妥專題接線」，再到同站的[專題設計單](project-design.html)第 6 欄按「匯入接線」，將文字附加在原筆記後。
+
+**評量與儲存範圍**
+
+- 每次練習保留最後一次驗收，最多 100 筆。正確率按正確且未衝突的線數除以應接線數，四捨五入至整數；故障關必須通過模擬通電才算過關。自由沙盒不列入關卡成績。
+- 錯誤次數計入誤接嘗試和未通過的整組檢查；提示計入開啟示範、引導、重播及實物對照。用時為練習頁面可見的秒數，排除完整示範、工具視窗與完成後時間。這是可編輯的本機學習紀錄，非防作弊考試或雲端點名簿。
+- 進度包含模組、位置、線色、接線與練習計數。還原時不通電，不恢復按住狀態或感測讀值。請在同一瀏覽器和網站操作，避免多個分頁同時練習。停用或清除網站資料、無痕視窗關閉後可能無法保留資料。
+- 共用裝置請先交回成績，再按「清除接線紀錄 / 換人」。這會清除本機接線草稿、代號、成績與待匯入接線；護照和已匯入的專題內容請到各自頁面另外重設。
+
+自行架站時請將 `circuit.html`、`wiring-3d.css`、`wiring-3d.js`、`wiring-lab.js`、`debug-passport.html` 和 `project-design.html` 放在同一層。網頁沿用線上 React 等資源，切換 3D 時另載入 Three.js。若無法載入 Three.js 或裝置缺少 WebGL 2，頁面會保留已完成的接線並切回 2D。
 
 ## 15 分鐘設定檢查表（首次啟用 AI 自評）
 
@@ -190,7 +211,7 @@ window.XMLGRADER_SETTINGS = Object.freeze({
 
 ### GitHub Pages
 
-1. 將課程 HTML、`wiring-3d.js`、`wiring-3d.css`、`teacher.html`、`student.html`、`grader-settings.js` 與文件上傳 repository。
+1. 將課程 HTML、`wiring-lab.js`、`wiring-3d.js`、`wiring-3d.css`、`teacher.html`、`student.html`、`grader-settings.js` 與文件上傳 repository。
 2. **Settings → Pages** 選擇從分支發布，指定根目錄。
 3. 待網址建立後，開啟 `https://<帳號>.github.io/<repository>/`。
 4. 確認課程頁、設計單、教師登入與學生自評入口可開啟。

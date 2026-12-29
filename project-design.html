@@ -108,6 +108,16 @@
               <textarea id="success" class="field mt-3" data-save="success" placeholder="寫下可實際操作與觀察的驗證方式"></textarea>
             </div>
           </fieldset>
+          <fieldset class="step-card grid grid-cols-[2.5rem_1fr] gap-4">
+            <div class="w-10 h-10 rounded-full border-2 border-maker text-maker font-black flex items-center justify-center">6</div>
+            <div>
+              <label for="wiring-evidence" class="block text-lg font-black">接線成果</label>
+              <p class="no-print text-sm text-slate-500">在接線練習的「學習紀錄」按「備妥專題接線」，再回來匯入。可補充實測結果。</p>
+              <button type="button" id="import-wiring" class="no-print mt-2 rounded-lg bg-maker px-4 py-2 text-white font-bold">匯入接線</button>
+              <textarea id="wiring-evidence" class="field mt-3" rows="5" data-save="wiring" placeholder="選填：接線紀錄與測試結果"></textarea>
+              <div id="printed-wiring" class="hidden print:block whitespace-pre-wrap"></div>
+            </div>
+          </fieldset>
         </form>
 
         <div class="no-print flex flex-col sm:flex-row justify-between items-center gap-3 mt-10 pt-6 border-t border-slate-200">
@@ -138,6 +148,20 @@
         fields.forEach(item => data[item.dataset.save] = item.value);
         localStorage.setItem(storageKey, JSON.stringify(data));
       });
+    });
+    const wiring=document.getElementById('wiring-evidence');
+    window.addEventListener('beforeprint',()=>{
+      document.getElementById('printed-wiring').textContent=wiring.value;
+      wiring.classList.add('print:hidden');
+    });
+    document.getElementById('import-wiring').addEventListener('click',()=>{
+      let data;
+      try{data=JSON.parse(localStorage.getItem('esp32-lab-attachment'))}catch{}
+      if(!Array.isArray(data?.lines))return alert('請先在同一瀏覽器的接線練習內按「備妥專題接線」。');
+      const entry=[data.title+' · '+data.date,...data.lines].join('\n');
+      if(wiring.value.includes(entry))return alert('這份接線已匯入。');
+      wiring.value=[wiring.value.trimEnd(),entry].filter(Boolean).join('\n\n');
+      wiring.dispatchEvent(new Event('input'));
     });
     document.getElementById('clear-form').addEventListener('click', () => {
       if (!window.confirm('確定要清除這張設計單的所有內容嗎？')) return;

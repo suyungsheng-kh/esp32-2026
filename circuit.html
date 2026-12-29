@@ -44,8 +44,9 @@
 
   <!-- 載入 Babel -->
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-  <script src="wiring-3d.js?v=lab22"></script>
-  <link rel="stylesheet" href="wiring-3d.css?v=lab22">
+  <script src="wiring-lab.js?v=lab24"></script>
+  <script src="wiring-3d.js?v=lab24"></script>
+  <link rel="stylesheet" href="wiring-3d.css?v=lab24">
 
   <style>
     .custom-scrollbar::-webkit-scrollbar { width: 5px; height: 5px; }
@@ -491,6 +492,130 @@
       SDA:'資料線，找下方 I²C 的 21。', SCL:'時脈線，找下方 I²C 的 22。'
     };
 
+    const Lab=window.wiringLab;
+    const levels=[...CHALLENGES.flatMap(day=>day.levels),...FAULTS];
+    const params=new URLSearchParams(location.search);
+    const assigned=levels.find(l=>l.id===params.get('task'));
+    const difficulty=Object.keys(Lab.difficulties).find(k=>k===params.get('level'))||'solo';
+    const taskName=id=>levels.find(l=>l.id===id)?.title||'自由沙盒';
+
+    function Sheet({title,close,children}){
+      const ref=useRef(null);
+      useEffect(()=>{ref.current.showModal()},[]);
+      return <dialog ref={ref} className="lab-sheet" aria-label={title} onCancel={close}
+        onClick={e=>{if(e.target===ref.current)close()}}>
+        <div className="lab-content">
+          <div className="sheet-head"><h2>{title}</h2><button onClick={close} aria-label="關閉視窗">✕</button></div>
+          {children}
+        </div>
+      </dialog>;
+    }
+
+    function Compare({current,view,modules}){
+      const [id,choose]=useState(current?.id||'board');
+      const [custom,swap]=useState('');
+      const [failed,fail]=useState(false);
+      const [loaded,markLoaded]=useState('');
+      const [retry,setRetry]=useState(0);
+      const [url,source,brand,note]=Lab.photo(id);
+      const item=modules.find(m=>m.id===id);
+      const [model,setModel]=useState('');
+      useEffect(()=>()=>{if(custom)URL.revokeObjectURL(custom)},[custom]);
+      useEffect(()=>{
+        if(loaded===(custom||url) || failed)return;
+        const timeLimit=setTimeout(()=>fail(true),14000);
+        return ()=>clearTimeout(timeLimit);
+      },[url,custom,loaded,failed,retry]);
+      React.useLayoutEffect(()=>{
+        if(view)setModel(view.portrait(item?.instanceId));
+      },[id,view]);
+      return <>
+        <div className="lab-actions">
+          <select aria-label="對照器材" value={id} onChange={e=>{choose(e.target.value);swap('');fail(false)}}>
+            <option value="board">ESP32 擴充板</option>
+            {modules.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+          <label className="file-btn">換成自己的照片<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{
+            const file=e.target.files[0];if(!file)return;
+            if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>12e6)return alert('請選 12 MB 以下的 JPG、PNG 或 WebP。');
+            swap(URL.createObjectURL(file));fail(false);e.target.value='';
+          }}/></label>
+          {custom && <button onClick={()=>{swap('');fail(false)}}>還原參考照</button>}
+        </div>
+        <div className="compare-grid">
+          <figure><figcaption>課程模型 · {item?.name||'擴充板'}</figcaption>
+            {model?<img src={model} alt="課程 3D 模型"/>:<p>切到 3D 可並排查看器材模型。</p>}
+          </figure>
+          <figure><figcaption>實物參考 · {custom?'本機照片':<a href={source} target="_blank" rel="noreferrer">{brand} ↗</a>}</figcaption>
+            {failed?<p>未能載入圖片。可查看來源、換用自己的照片，或 <button onClick={()=>{setRetry(n=>n+1);fail(false)}}>重試</button></p>:
+              <>{loaded!==(custom||url) && <p role="status">正在載入參考照片…</p>}
+                <img key={(custom||url)+retry} src={custom||url} referrerPolicy="no-referrer" alt="實物參考照片"
+                  onLoad={()=>markLoaded(custom||url)} onError={()=>fail(true)}/></>}
+          </figure>
+        </div>
+        <p><b>觀察重點　</b>{custom?'先找方向與腳位標示。':note}</p>
+        {item && <div className="lab-actions">{item.pins.map(p=><code key={p.id}>{p.id} → {pinName(item.steps.find(s=>s.pin===p.id).allowed[0])}</code>)}</div>}
+        <p className="muted">照片供辨識外觀，不同版本腳位可能不同。自選照片僅供本次查看，不上傳、不存檔。</p>
+      </>;
+    }
+
+    function Results({rows}){
+      if(!rows.length)return <p className="muted">尚無成績。完成關卡驗收或匯入成績檔後會顯示在這裡。</p>;
+      return <>
+        <div className="lab-actions"><b>通過 {rows.filter(r=>r.pass).length} / {rows.length} 次</b>
+          <button onClick={()=>Lab.csv(rows)}>下載 CSV</button><button onClick={()=>window.print()}>列印成績單</button></div>
+        <div className="result-scroll"><table><thead><tr>{['代號 / 日期','關卡 / 指定難度','正確率','驗收','用時','錯誤','提示','輔助'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+          <tbody>{rows.map((r,i)=><tr key={i}><td>{r.student}<small>{new Date(r.date).toLocaleString('zh-TW')}</small></td>
+            <td>{r.title}<small>{Lab.difficulties[r.level]||'自選'}</small></td>
+            <td>{Lab.rate(r)}%<small>{r.correct} / {r.total} 條</small></td>
+            <td>{r.pass?'✓ 通過':'未通過'}<small>{r.checks} 次</small></td>
+            <td>{Lab.duration(r.seconds)}</td><td>{r.errors}</td><td>{r.hints}</td><td>{r.assisted?'有':'無'}</td></tr>)}</tbody>
+        </table></div>
+      </>;
+    }
+
+    function ClassTools({rows,setRows}){
+      const [id,setId]=useState('d1-2'),[level,setLevel]=useState('solo');
+      const [msg,tell]=useState('');
+      const link=new URL(location.href);
+      link.search=new URLSearchParams({task:id,level}).toString();link.hash='3d';
+      async function collect(files){
+        const list=[],bad=[];
+        for(const file of files){
+          try{
+            if(file.size>300000)throw Error();
+            list.push(...Lab.parseReport(await file.text(),levels));
+          }catch{bad.push(file.name)}
+        }
+        const merged=new Map([...rows,...list].map(r=>[JSON.stringify([r.student,r.task,r.date]),r]));
+        setRows([...merged.values()]);
+        tell('新增 '+(merged.size-rows.length)+' 筆，重複紀錄已合併。'+(bad.length?' 無法匯入：'+bad.join('、'):''));
+      }
+      return <>
+        <h3>1　指定練習</h3>
+        <div className="lab-actions">
+          <select aria-label="指定關卡" value={id} onChange={e=>setId(e.target.value)}>
+            {[...CHALLENGES,{day:'故障排除',levels:FAULTS}].map(day=><optgroup key={day.day} label={day.day}>
+              {day.levels.map(l=><option key={l.id} value={l.id}>{l.title}</option>)}</optgroup>)}
+          </select>
+          <select aria-label="指定難度" value={level} onChange={e=>setLevel(e.target.value)}>
+            {Object.entries(Lab.difficulties).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+          </select>
+        </div>
+        <div className="lab-actions"><input readOnly aria-label="派題連結" value={link.href} onFocus={e=>e.target.select()}/>
+          <button onClick={async()=>{try{await navigator.clipboard.writeText(link.href);tell('已複製派題連結。')}catch{tell('請選取上方連結手動複製。')}}}>複製連結</button>
+        </div>
+        <p className="muted">{link.protocol==='file:'?'這是本機路徑，請從公開網站派題。':''}難度設定指定起始模式，不鎖定功能。學生可切換輔助，紀錄會註明。</p>
+        <h3>2　彙整全班成績</h3>
+        <p>請學生從「學習紀錄」下載個人成績檔交回。可多選 JSON；匯入內容僅保留在本頁，未經伺服器驗證。</p>
+        <div className="lab-actions">
+          <label className="file-btn">匯入成績檔<input type="file" multiple accept=".json" onChange={e=>{collect([...e.target.files]);e.target.value=''}}/></label>
+          <button disabled={!rows.length} onClick={()=>{setRows([]);tell('已清空本頁彙整。')}}>清空彙整</button>
+        </div>
+        <p role="status">{msg}</p><Results rows={rows}/>
+      </>;
+    }
+
     function LessonBar({lesson, error, paused, pause, replay}) {
       const {step,conflict,correct,total} = lesson;
       if (conflict) return <div className="lesson warning" role="alert">{conflict}</div>;
@@ -540,6 +665,7 @@
       },[props.modules,mode]);
       useEffect(()=>setTrace(''),[props.connections]);
       const replay = () => {
+        props.logHint();
         props.cancel();
         setTrace('');
         pause(false);
@@ -561,6 +687,7 @@
             clearTimeout(timer);
             if (!mounted) return view?.dispose();
             bench.current = view;
+            props.view.current = view;
             view.update(latest.current);
             setLoading(false);
           }).catch(fail);
@@ -568,6 +695,7 @@
           mounted = false;
           clearTimeout(timer);
           bench.current?.dispose();
+          props.view.current = null;
         };
       }, []);
       const { modules, current, active, connections, interactions, simulate, interact, select, pinClick, remove, cancel } = props;
@@ -677,13 +805,120 @@
       const [wireCoords, setWireCoords] = useState([]);
       const [feedbacks, setFeedbacks] = useState(null); 
       const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
-      const [randomColorMode, setRandomColorMode] = useState(false);
+      const [randomColorMode, setRandomColorMode] = useState(!!assigned && difficulty==='expert');
       const [mode, setMode] = useState('solo');
       const [mistake, setMistake] = useState(null);
       const [powerFor, setPowerFor] = useState(null);
       const [blocked, setBlocked] = useState(false);
       const watching = is3D && mode==='demo';
       const powered = !!powerFor && powerFor.wires===connections && powerFor.mods===workspaceModules && !watching;
+      const view=useRef(null);
+      const [sheet,open]=useState(location.hash==='#teacher'?'teacher':'');
+      const [classRows,setRows]=useState([]);
+      const [book,setBook]=useState(Lab.read);
+      const [student,setStudent]=useState(()=>book.student||'');
+      const [codeInput,editCode]=useState(()=>book.student||'');
+      const identify=()=>{
+        const code=codeInput.trim();
+        if(!code || code===student)return;
+        if(student && !confirm('要更正目前的學生代號及其成績嗎？不同學生請先取消並使用「換人」。'))return;
+        setBook(prev=>({history:prev.history.map(row=>row.student===studentCode?{...row,student:code}:row)}));
+        setStudent(code);
+      };
+      const hadWorkspace=useRef(false);
+      const [saved,setSaved]=useState(true);
+      const [stats,setStats]=useState(Lab.blank);
+      const [message,notify]=useState('');
+      const [attempt,newAttempt]=useState(()=>Date.now());
+      const [taskLevel,setTaskLevel]=useState('');
+      const [ready,setReady]=useState(false);
+      const [resume,setResume]=useState(()=>book.draft);
+      const title=activeChallenge?.title||'自由沙盒';
+      const studentCode=student.trim()||'未署名';
+      const counts=Lab.grade(workspaceModules,connections);
+      const logHint=()=>setStats(s=>({...s,hints:s.hints+1,assisted:true}));
+      const logError=()=>setStats(s=>({...s,errors:s.errors+1}));
+      const begin=(assisted=false)=>{
+        setStats({...Lab.blank(),assisted,hints:assisted?1:0});
+        newAttempt(Date.now());notify('');setTaskLevel('');
+      };
+      useEffect(()=>{
+        if(!workspaceModules.length || watching || sheet || stats.finished)return;
+        const timer=setInterval(()=>{
+          if(!document.hidden)setStats(s=>({...s,seconds:s.seconds+1}));
+        },1000);
+        return ()=>clearInterval(timer);
+      },[!!workspaceModules.length,watching,sheet,stats.finished]);
+      useEffect(()=>{
+        if(!ready)return;
+        const draft=workspaceModules.length?{
+          task:activeChallenge?.id||'',taskLevel,stats,attempt,randomColorMode,positions,
+          modules:workspaceModules.map(m=>({id:m.id,instanceId:m.instanceId,colors:m.pins.map(p=>[p.color,p.colorName])})),
+          wires:connections.map(c=>[c.moduleId,c.modulePin,c.shieldPin])
+        }:null;
+        if(draft){hadWorkspace.current=true;setResume(null);}
+        // An idle landing page shouldn't write to another tab's storage.
+        if(!draft && resume && book.student===student && book.draft===resume)return;
+        if(!draft && !resume && !student && !book.history.length){
+          if(hadWorkspace.current)try{localStorage.removeItem(Lab.key)}catch{}
+          return;
+        }
+        setSaved(Lab.save({student,history:book.history,draft:draft||resume||null}));
+      },[ready,student,book,stats,attempt,taskLevel,workspaceModules,connections,positions,randomColorMode,resume]);
+
+      function remember(valid,pass){
+        const next={...stats,checks:stats.checks+1,errors:stats.errors+(valid?0:1),finished:pass};
+        setStats(next);
+        if(!activeChallenge)return;
+        const row={...counts,...next,pass,student:studentCode,task:activeChallenge.id,title,
+          level:taskLevel,attempt,date:new Date().toISOString()};
+        setBook(prev=>({history:[row,...prev.history.filter(r=>r.attempt!==attempt)].slice(0,100)}));
+      }
+      function resumePractice(){
+        try {
+          const level=levels.find(l=>l.id===resume.task);
+          const base=level?level.setup():resume.modules.map(m=>TASKS.find(t=>t.id===m.id));
+          if((resume.task&&!level)||base.length>18||!base.length||base.length!==resume.modules.length)throw Error();
+          const mods=base.map((m,i)=>{
+            const data=resume.modules[i];
+            if(m.id!==data.id || !/^\w+$/.test(data.instanceId))throw Error();
+            return {...m,instanceId:data.instanceId,pins:m.pins.map((p,k)=>{
+              const [color,colorName]=data.colors[k];
+              return {...p,color:/^#[\da-f]{6}$/i.test(color)?color:p.color,colorName:typeof colorName==='string'?colorName:''};
+            })};
+          });
+          const targets=new Set([...LEFT_PINS,...RIGHT_PINS].filter(p=>!p.disabled)
+            .flatMap(p=>(p.type==='io'?['S','V','G']:['S']).map(k=>p.id+'_'+k))
+            .concat(['I2C_1_G','I2C_1_V','I2C_1_21','I2C_1_22']));
+          const wires=resume.wires.map(([mid,pin,target])=>{
+            if(!targets.has(target))throw Error();
+            return lead(mods.find(m=>m.instanceId===mid),pin,target);
+          });
+          setAppMode(level?(level.fault?'fault':'challenge'):'sandbox');setActiveChallenge(level||null);
+          setWorkspaceModules(mods);setConnections(wires);setPositions(resume.positions||{});
+          setRandomColorMode(resume.randomColorMode);setStats(resume.stats);newAttempt(resume.attempt);
+          setTaskLevel(resume.taskLevel);setMode('solo');setPowerFor(null);
+          setFeedbacks(null);setChallengeSuccess(false);setActivePin(null);setMenuOpen(false);open('');
+        }catch{alert('無法讀取這份舊進度，請重新選擇關卡。')}
+      }
+      function attach(){
+        const lines=workspaceModules.map(m=>m.name+'：'+m.pins.map(p=>{
+          const w=connections.find(c=>c.moduleId===m.instanceId && c.modulePin===p.id);
+          return p.id+' → '+(w?pinName(w.shieldPin):'未接');
+        }).join('、'));
+        try{
+          localStorage.setItem('esp32-lab-attachment',JSON.stringify({title,lines,date:new Date().toLocaleString('zh-TW')}));
+          notify('已備妥。請在專題設計單按「匯入接線」，原有內容不會被自動改寫。');
+        }catch{notify('無法儲存，請確認瀏覽器允許網站儲存資料。')}
+      }
+      function resetStudent(){
+        if(!confirm('清除這台瀏覽器的接線進度、代號、待匯入接線與成績？已下載的檔案和設計單不受影響。'))return;
+        try{localStorage.removeItem(Lab.key);localStorage.removeItem('esp32-lab-attachment')}catch{}
+        setStudent('');editCode('');setBook({history:[]});setResume(null);setRows([]);begin();
+        setAppMode('sandbox');setActiveChallenge(null);setWorkspaceModules([]);setConnections([]);
+        setFeedbacks(null);setChallengeSuccess(false);setActivePin(null);setPositions({});setMode('solo');
+        setInteractions({});setWs2812Angles({});setRandomColorMode(false);open('');
+      }
       const lesson = useMemo(()=>is3D && mode!=='solo' ? lessonFor(workspaceModules, connections) : null,
         [is3D,mode,workspaceModules,connections]);
       const step = !watching && lesson?.step;
@@ -701,6 +936,7 @@
       },[powered]);
       const changeMode = next => {
         setMode(next);
+        if(next!=='solo' && workspaceModules.length)logHint();
         setActivePin(null);
         setFeedbacks(null);
         setBlocked(false);
@@ -887,9 +1123,16 @@
         return () => window.removeEventListener('resize', updateCoords);
       }, [updateCoords, is3D]);
 
-      useEffect(() => {
-        if (appMode !== 'sandbox' && activeChallenge) loadChallenge(activeChallenge);
-      }, [randomColorMode]);
+      useEffect(()=>{
+        if(assigned){
+          setAppMode(assigned.fault?'fault':'challenge');
+          if(resume?.task===assigned.id && resume.taskLevel===difficulty && !resume.stats?.finished)resumePractice();
+          else loadChallenge(assigned);
+          setMode(difficulty==='guided'?'guide':'solo');
+          setTaskLevel(difficulty);
+        }
+        setReady(true);
+      },[]);
 
       const handleMouseMove = (e) => {
         if (activePin && containerRef.current) {
@@ -898,12 +1141,16 @@
         }
       };
 
-      const loadChallenge = (level) => {
+      const loadChallenge = (level,random=randomColorMode) => {
+        const fromLink=assigned?.id===level.id;
+        const guided=fromLink ? difficulty==='guided' : !level.fault && mode!=='solo';
+        begin(guided);
+        if(fromLink)setTaskLevel(difficulty);
         setMenuOpen(false); select(null); setPositions({}); setInteractions({}); setWs2812Angles({});
         setConnections([]); setFeedbacks(null); setActivePin(null); setChallengeSuccess(false); setActiveChallenge(level);
         let mods = level.setup();
         
-        if (randomColorMode) {
+        if (random) {
           mods = mods.map(mod => {
             const randomSet = WIRE_SETS[Math.floor(Math.random() * WIRE_SETS.length)];
             const newPins = mod.pins.map(pin => {
@@ -915,16 +1162,18 @@
             return { ...mod, pins: newPins };
           });
         }
+        if(fromLink)setMode(guided?'guide':'solo');
         const instances = mods.map((m,idx)=>({...m,instanceId:m.id+'_c'+idx}));
         setWorkspaceModules(instances);
         if (level.fault) {
-          setMode('solo');
+          if(!fromLink)setMode('solo');
           setConnections(seedFault(instances,level.fault));
         }
       };
 
       const addModule = (taskTemplate) => {
         if (workspaceModules.some(m => m.id === taskTemplate.id)) return;
+        if (!workspaceModules.length) begin(mode!=='solo');
 
         const newId = `${taskTemplate.id}_${Date.now()}`;
         select(newId); setMenuOpen(false);
@@ -985,15 +1234,20 @@
           const other = lesson.reserved.get(shPin.id);
           const expected = pin+' → '+pinName(target);
           if (modPin.moduleId!==mod.instanceId || modPin.id!==pin || !allowed.includes(shPin.id)) {
+            logError();
             const name = workspaceModules.find(m=>m.instanceId===modPin.moduleId)?.name;
             setMistake('你選了 '+name+' '+modPin.id+' → '+pinName(shPin.id)+'，這一步請接 '+expected+'。');
             return;
           }
           if ((other && other!==step) || (shPin.id!==target && connections.some(w=>w.shieldPin===shPin.id))) {
+            logError();
             setMistake(pinName(shPin.id)+' 已占用或預留，請改接 '+pinName(target)+'。');
             return;
           }
         }
+        const rule=workspaceModules.find(m=>m.instanceId===modPin.moduleId)?.steps.find(s=>s.pin===modPin.id);
+        if(!rule?.allowed.includes(shPin.id))logError();
+        setStats(s=>({...s,finished:false}));
         const next = [...connections.filter(c=>
           !(c.moduleId===modPin.moduleId && c.modulePin===modPin.id) && c.shieldPin!==shPin.id
         ), {id:modPin.moduleId+'-'+modPin.id+'-'+shPin.id,moduleId:modPin.moduleId,modulePin:modPin.id,shieldPin:shPin.id,color:modPin.color}];
@@ -1002,6 +1256,7 @@
       };
 
       const removeConnection = (id) => {
+        setStats(s=>({...s,finished:false}));
         setConnections(connections.filter(c => c.id !== id));
         setFeedbacks(null); setChallengeSuccess(false);
       };
@@ -1016,6 +1271,7 @@
         if(energize) setPowerFor(valid ? {wires:connections,mods:workspaceModules} : null);
         const solved = valid && (appMode==='challenge' || (appMode==='fault' && (powered || energize)));
         setChallengeSuccess(solved);
+        remember(valid,activeChallenge?solved:valid);
         if (solved && appMode==='fault') {
           try { localStorage.setItem('esp32-repair-'+activeChallenge.id,'done'); } catch {}
         }
@@ -1270,12 +1526,15 @@
       const resetTitle = appMode==='sandbox'?'清空工作區':appMode==='fault'?'重設故障':'重置所有連線';
       const changeWorkspace = next => {
         if (next===appMode) return;
+        begin();
         setMode('solo'); setAppMode(next); setActiveChallenge(null);
         setPositions({}); setWorkspaceModules([]); setConnections([]); setActivePin(null);
         setFeedbacks(null); setChallengeSuccess(false); setInteractions({}); setWs2812Angles({});
       };
       const clearBoard = () => {
         if (activeChallenge?.fault) return loadChallenge(activeChallenge);
+        begin(mode==='guide');
+        if(activeChallenge===assigned && assigned)setTaskLevel(difficulty);
         if (watching) changeMode('solo');
         if (appMode === 'sandbox') { setWorkspaceModules([]); setPositions({}); }
         setConnections([]); setFeedbacks(null); setActivePin(null); setChallengeSuccess(false); setMenuOpen(false);
@@ -1295,6 +1554,11 @@
                 <i className="fa-solid fa-house"></i> 回到課程首頁
               </a>
             </div>
+            <nav className="lab-links">
+              <button disabled={watching} onClick={()=>{if(workspaceModules.length)logHint();open('photo')}}>實物對照</button>
+              <button onClick={()=>open('record')}>學習紀錄</button>
+              <button onClick={()=>open('teacher')}>教師派題</button>
+            </nav>
             <button className="lab-power" aria-pressed={powered} disabled={watching || !workspaceModules.length}
               onClick={togglePower} title="通電前先檢查全部虛擬接線；改線時自動斷電">
               <span aria-hidden="true">⏻</span> {powered?'已通電 · 斷電':'模擬通電'}
@@ -1309,8 +1573,43 @@
               <button aria-pressed={is3D} onClick={()=>switchView(true)}>3D 立體</button>
             </div>
           </header>
+          {sheet && <Sheet title={{photo:'實物對照',record:'學習紀錄與成績單',teacher:'教師派題與彙整'}[sheet]} close={()=>open('')}>
+            {sheet==='photo' && <Compare current={current} modules={workspaceModules} view={is3D?view.current:null}/>}
+            {sheet==='teacher' && <ClassTools rows={classRows} setRows={setRows}/>}
+            {sheet==='record' && <>
+              <div className="lab-actions">
+                <label>學生代號 <input value={codeInput} maxLength={40} placeholder="例如 801-05" onChange={e=>editCode(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing)identify()}}/></label>
+                <button onClick={identify} disabled={!codeInput.trim()||codeInput.trim()===student}>套用代號</button>
+                <button onClick={resetStudent}>清除接線紀錄 / 換人</button>
+              </div>
+              <p className="muted">{saved?'進度和代號只存在這台瀏覽器。':'瀏覽器儲存失敗，離開前請下載成績。'}套用代號會一併更新本機目前代號的成績；共用電腦請先換人，避免混入上一位同學的紀錄。</p>
+              {resume && <button onClick={resumePractice}>繼續上次練習 · {taskName(resume.task)}</button>}
+              {workspaceModules.length>0 && <>
+                <h3>{title}　{Lab.difficulties[taskLevel]||'自選練習'}</h3>
+                <div className="lab-metrics">{[ ['已接對',counts.correct+' / '+counts.total],['操作時間',Lab.duration(stats.seconds)],['錯誤',stats.errors],['提示',stats.hints] ].map(([label,value])=>
+                  <div key={label}>{label}<b>{value}</b></div>)}</div>
+                <div className="lab-actions">
+                  <button disabled={watching} onClick={()=>Lab.snapshot(title,workspaceModules,connections,is3D?view.current:null,studentCode)}>匯出接線圖 PNG</button>
+                  <button disabled={watching} onClick={attach}>備妥專題接線</button>
+                  <a href="project-design.html" target="_blank" rel="noopener">專題設計單 ↗</a>
+                </div>
+                {message && <p role="status">{message}</p>}
+              </>}
+              <h3>關卡成績 · 最近 100 次練習</h3>
+              <p className="muted">每次練習保留最後一次驗收，正確率＝正確線數 ÷ 應接線數。故障關須模擬通電才算通過。沙盒只記進度。</p>
+              <div className="lab-actions">
+                <button disabled={!book.history.some(r=>r.student===studentCode)} onClick={()=>Lab.exportReport(book.history.filter(r=>r.student===studentCode))}>下載個人成績 JSON</button>
+                <span>只匯出「{studentCode}」的紀錄</span>
+              </div>
+              <Results rows={book.history.filter(r=>r.student===studentCode)}/>
+              <p className="muted">錯誤計入誤接嘗試及未通過的檢查。提示計入示範、引導、重播與實物對照。數據只供形成性評量。</p>
+            </>}
+          </Sheet>}
+          {resume && !workspaceModules.length && <div className="resume-bar"><button onClick={resumePractice}>繼續上次練習 · {taskName(resume.task)}</button>
+            <button onClick={()=>open('record')}>換人 / 管理紀錄</button></div>}
 
           <div className="wiring-note">
+            {taskLevel && <b>教師指定 · {Lab.difficulties[taskLevel]}　</b>}
             {viewError ? '無法啟動 3D，已保留接線並切回 2D。請確認網路與 WebGL 2 支援。' :
              '僅檢查畫面上的模擬接線。實作前請核對板型、腳位方向與電壓。'}
           </div>
@@ -1336,7 +1635,10 @@
                       <i className="fa-solid fa-palette text-[#AF52DE]"></i> 深中淺練習模式
                     </span>
                     <button 
-                      onClick={() => setRandomColorMode(!randomColorMode)} 
+                      onClick={()=>{
+                        setRandomColorMode(!randomColorMode);
+                        if(activeChallenge)loadChallenge(activeChallenge,!randomColorMode);
+                      }}
                       className={`w-[44px] h-[24px] rounded-full transition-colors relative shadow-inner ${randomColorMode ? 'bg-[#34C759]' : 'bg-[#E5E5EA]'}`}
                     >
                        <div className={`w-[20px] h-[20px] bg-white rounded-full shadow-sm absolute top-[2px] transition-transform ${randomColorMode ? 'translate-x-[22px]' : 'translate-x-[2px]'}`}></div>
@@ -1435,6 +1737,7 @@
               </div>
 
               {is3D ? <Bench3D modules={workspaceModules} current={current} active={activePin}
+                view={view} logHint={logHint}
                 lesson={lesson} mistake={mistake} mode={mode} changeMode={changeMode} powered={powered}
                 connections={connections} interactions={interactions} simulate={simulationState}
                 interact={handleInteraction} select={select} pinClick={handlePinClick} connect={connectPins} removeWire={removeConnection}
