@@ -57,6 +57,54 @@ class GraderTests(unittest.TestCase):
         with patch.dict(os.environ, {"XMLGRADER_ADMIN_TOKEN": ""}):
             self.assertEqual(self.client.get("/api/teacher/config", headers=self.headers).status_code, 503)
 
+    def wiring(self):
+        return {"id": "a" * 32, "student": "05", "classroom": "801", "task": "d1-2",
+                "level": "guided", "seconds": 22, "errors": 1, "checks": 2, "hints": 1,
+                "assisted": True, "wires": [["buzzer_c0", pin, "IO13_" + dest]
+                                           for pin, dest in [("GND", "G"), ("IO", "S"), ("VCC", "V")]]}
+
+    def test_wiring_official_tasks(self):
+        self.assertEqual(len(core._WIRING_TASKS), 17)
+        for task, (_, mods) in core._WIRING_TASKS.items():
+            wires = []
+            for (instance, pin), targets in core._wiring_targets(mods):
+                wires.append([instance, pin, next((s for s in sorted(targets) if s.startswith("IO")), min(targets))])
+            rec = core.validate_wiring(dict(self.wiring(), task=task, wires=wires))
+            self.assertEqual(rec["total"], len(wires))
+            self.assertNotIn("wires", rec)
+
+    def test_wiring_guard_validation_and_retry(self):
+        post, get = "/api/student/wiring", "/api/teacher/wiring"
+        data = self.wiring()
+        self.assertEqual(self.client.get(get).status_code, 401)
+        self.assertEqual(self.client.get(post).status_code, 405)
+        for change in ({"score": 100}, {"task": "sandbox"}, {"student": "未署名"}, {"checks": False},
+                       {"wires": data["wires"][:2]}, {"wires": [data["wires"][0]] * 3},
+                       {"wires": data["wires"][:2] + [["buzzer_c0", "VCC", "IO13_G"]]}):
+            self.assertEqual(self.client.post(post, json={**data, **change}).status_code, 400)
+        for student in ("05", "06"):
+            reply = self.client.post(post, json=dict(data, student=student))
+            self.assertEqual(reply.get_json(), {"ok": True, "id": data["id"]})
+        rows = self.client.get(get, headers=self.headers).get_json()["records"]
+        self.assertEqual([(r["student"], r["score"], r["total"]) for r in rows], [("05", 100, 3)])
+        self.assertEqual(core.list_submissions()["submissions"], [])
+
+    def test_wiring_firestore_retry_and_pages(self):
+        import urllib.error
+        rec = core.validate_wiring(self.wiring())
+        with patch.dict(core.FIREBASE, enabled=True, project_id="preview", submissions_collection="scores"), \
+                patch.object(core, "_fs_http") as http:
+            http.side_effect = urllib.error.HTTPError("", 409, "exists", {}, None)
+            core.record_wiring(rec)
+            self.assertIn("scores_wiring?documentId=" + rec["id"], http.call_args.args[1])
+            http.side_effect = OSError()
+            self.assertEqual(self.client.post("/api/student/wiring", json=self.wiring()).status_code, 503)
+            http.side_effect = [{"documents": [], "nextPageToken": "a+b"},
+                                {"documents": [{"fields": core._to_fs_fields(rec)}]}]
+            self.assertEqual(core.list_wiring(), [rec])
+            self.assertIn("pageToken=a%2Bb", http.call_args.args[1])
+        self.assertEqual(core.list_wiring(), [])
+
     def test_teacher_config_no_secrets_roundtrip(self):
         data = self.client.get("/api/teacher/config", headers=self.headers).json["config"]
         self.assertTrue(data["has_api_key"])

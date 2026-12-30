@@ -89,7 +89,7 @@ def build():
         cell("markdown", "## 步驟 3：準備 Secrets\n\n在 Colab 左側 Secrets 新增上述三個名稱，逐項允許 Notebook 存取。\n教師密碼由你自行設定，之後在網站 `teacher.html` 登入。"),
         cell("markdown", "## 步驟 4：🔴 部署設定\n\n此處集中設定公開網域、網站來源、儲存方式與首次評分規則；私密值從 Secrets 載入。\n\n啟用 Firestore 時另需 Secrets：`XMLGRADER_FIREBASE_PROJECT_ID`、`XMLGRADER_FIREBASE_SERVICE_ACCOUNT_JSON`。"),
         cell("code", CONFIG),
-        cell("markdown", "## 步驟 5：啟動後端\n\n把輸出的 HTTPS 根網址填入網站 `grader-settings.js` 的 `serverUrl`；教師端與學生端會共用，不需各自修改 HTML。"),
+        cell("markdown", "## 步驟 5：啟動後端\n\n把輸出的 HTTPS 根網址填入網站 `grader-settings.js` 的 `serverUrl`；教師端與學生端會共用，不需各自修改 HTML。接線練習也使用此網址，請先用測試代號通關，在 teacher.html 第 ⑧ 區確認收件。要跨執行階段保留成績，請啟用 Firestore。"),
         cell("code", "import importlib, colab_server\nif getattr(colab_server, '_server', None):\n    colab_server._server.shutdown()\n    colab_server._server.server_close()\nimportlib.reload(colab_server)\npublic_url = colab_server.serve_background()\n"),
     ])
     notebook = {"cells": cells, "metadata": {"kernelspec": {"display_name": "Python 3", "name": "python3"}, "language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 0}

@@ -18,6 +18,15 @@
 Firestore 改用服務帳戶驗證；不再使用內建專案、Web API key 或公開讀寫規則。
 Gemini 金鑰只由後端環境參數提供，不儲存到 Firestore 或下發網頁。
 
+## 接線成績 API
+
+ESP32 課程版的 `circuit.html` 使用同一個公開後端網址；獨立版只含接收端與教師查詢，不附接線練習器。重新部署後確認 `/api/health` 有 `wiring: true`。不另設密碼，也不使用 Gemini 評接線。
+
+- `POST /api/student/wiring`：教師密碼已配置才開放寫入。後端驗證關卡、模組腳位和線路衝突，按練習 ID 去重，不保存原始接線。班級、代號和練習統計由學生端提供，不代表身分驗證。
+- `GET /api/teacher/wiring`：用原本的教師密碼登入，在教師頁第 ⑧ 區查看所有已通關紀錄；篩選由前端執行，不是班級權限隔離。學生端不提供查詢。
+- 未啟用 Firestore 時使用同一份 SQLite 的 `wiring_results` 表；啟用時使用原成績集合名稱加 `_wiring`。雲端寫入失敗回傳 503，讓學生端補送。切換儲存方式不會自動遷移資料。
+- 修改課程關卡時，同步更新核心的 `_WIRING_TASKS`、`_SIGNALS` 與 `_wiring_targets`，再重建 Notebook。
+
 ## 維護
 
 修改 `xml_grader_core.py`、`api_server.py` 或 `colab_server.py` 後，於專案根目錄執行：

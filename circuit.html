@@ -44,7 +44,8 @@
 
   <!-- 載入 Babel -->
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-  <script src="wiring-lab.js?v=lab24"></script>
+  <script src="grader-settings.js"></script>
+  <script src="wiring-lab.js?v=lab25"></script>
   <script src="wiring-3d.js?v=lab24"></script>
   <link rel="stylesheet" href="wiring-3d.css?v=lab24">
 
@@ -495,6 +496,7 @@
     const Lab=window.wiringLab;
     const levels=[...CHALLENGES.flatMap(day=>day.levels),...FAULTS];
     const params=new URLSearchParams(location.search);
+    const linkClass=(params.get('class')||'').replace(/[\u0000-\u001f\u007f-\u009f]/g,'').slice(0,40).trim();
     const assigned=levels.find(l=>l.id===params.get('task'));
     const difficulty=Object.keys(Lab.difficulties).find(k=>k===params.get('level'))||'solo';
     const taskName=id=>levels.find(l=>l.id===id)?.title||'自由沙盒';
@@ -577,8 +579,10 @@
     function ClassTools({rows,setRows}){
       const [id,setId]=useState('d1-2'),[level,setLevel]=useState('solo');
       const [msg,tell]=useState('');
+      const [group,setGroup]=useState(linkClass);
       const link=new URL(location.href);
-      link.search=new URLSearchParams({task:id,level}).toString();link.hash='3d';
+      link.search=new URLSearchParams({task:id,level}).toString();if(group.trim())link.searchParams.set('class',group.trim());
+      link.hash='3d';
       async function collect(files){
         const list=[],bad=[];
         for(const file of files){
@@ -598,6 +602,7 @@
             {[...CHALLENGES,{day:'故障排除',levels:FAULTS}].map(day=><optgroup key={day.day} label={day.day}>
               {day.levels.map(l=><option key={l.id} value={l.id}>{l.title}</option>)}</optgroup>)}
           </select>
+          <label>班級 <input maxLength={40} value={group} placeholder="例：801" onChange={e=>setGroup(e.target.value)}/></label>
           <select aria-label="指定難度" value={level} onChange={e=>setLevel(e.target.value)}>
             {Object.entries(Lab.difficulties).map(([k,v])=><option key={k} value={k}>{v}</option>)}
           </select>
@@ -607,6 +612,8 @@
         </div>
         <p className="muted">{link.protocol==='file:'?'這是本機路徑，請從公開網站派題。':''}難度設定指定起始模式，不鎖定功能。學生可切換輔助，紀錄會註明。</p>
         <h3>2　彙整全班成績</h3>
+        <p><a className="text-blue-700 underline" href="teacher.html#wiring" target="_blank" rel="noopener">XMLGrader 教師端 · 接線學習紀錄</a>　{Lab.server?'學生套用代號並通關後自動送出，不必匯入。':'尚未設定後端，請依 README 設定 grader-settings.js。'}</p>
+        <h3>離線備用：手動收件</h3>
         <p>請學生從「學習紀錄」下載個人成績檔交回。可多選 JSON；匯入內容僅保留在本頁，未經伺服器驗證。</p>
         <div className="lab-actions">
           <label className="file-btn">匯入成績檔<input type="file" multiple accept=".json" onChange={e=>{collect([...e.target.files]);e.target.value=''}}/></label>
@@ -818,10 +825,16 @@
       const [book,setBook]=useState(Lab.read);
       const [student,setStudent]=useState(()=>book.student||'');
       const [codeInput,editCode]=useState(()=>book.student||'');
+      const [sync,setSync]=useState({count:0});
+      const uploader=useMemo(()=>Lab.createSync(setSync),[]);
+      const queued=useRef(null);
+      const [classroom,setClassroom]=useState(linkClass);
+      useEffect(()=>uploader.start(),[uploader]);
       const identify=()=>{
         const code=codeInput.trim();
-        if(!code || code===student)return;
-        if(student && !confirm('要更正目前的學生代號及其成績嗎？不同學生請先取消並使用「換人」。'))return;
+        if(!code || code==='未署名' || code===student)return;
+        if(student && !confirm('要更正本機代號及其成績嗎？已送出和待補送的具名紀錄不會改名。不同學生請先取消並使用「換人」。'))return;
+        if(Lab.server)uploader.identify(code);
         setBook(prev=>({history:prev.history.map(row=>row.student===studentCode?{...row,student:code}:row)}));
         setStudent(code);
       };
@@ -853,6 +866,7 @@
         if(!ready)return;
         const draft=workspaceModules.length?{
           task:activeChallenge?.id||'',taskLevel,stats,attempt,randomColorMode,positions,
+          classroom,queued:queued.current===attempt,
           modules:workspaceModules.map(m=>({id:m.id,instanceId:m.instanceId,colors:m.pins.map(p=>[p.color,p.colorName])})),
           wires:connections.map(c=>[c.moduleId,c.modulePin,c.shieldPin])
         }:null;
@@ -864,7 +878,7 @@
           return;
         }
         setSaved(Lab.save({student,history:book.history,draft:draft||resume||null}));
-      },[ready,student,book,stats,attempt,taskLevel,workspaceModules,connections,positions,randomColorMode,resume]);
+      },[ready,classroom,student,book,stats,attempt,taskLevel,workspaceModules,connections,positions,randomColorMode,resume]);
 
       function remember(valid,pass){
         const next={...stats,checks:stats.checks+1,errors:stats.errors+(valid?0:1),finished:pass};
@@ -872,6 +886,10 @@
         if(!activeChallenge)return;
         const row={...counts,...next,pass,student:studentCode,task:activeChallenge.id,title,
           level:taskLevel,attempt,date:new Date().toISOString()};
+        if(pass && Lab.server && queued.current!==attempt){
+          queued.current=attempt;
+          uploader.enqueue(row,classroom,connections);
+        }
         setBook(prev=>({history:[row,...prev.history.filter(r=>r.attempt!==attempt)].slice(0,100)}));
       }
       function resumePractice(){
@@ -896,6 +914,8 @@
           });
           setAppMode(level?(level.fault?'fault':'challenge'):'sandbox');setActiveChallenge(level||null);
           setWorkspaceModules(mods);setConnections(wires);setPositions(resume.positions||{});
+          queued.current=resume.queued?resume.attempt:null;
+          setClassroom(linkClass||resume.classroom||'');
           setRandomColorMode(resume.randomColorMode);setStats(resume.stats);newAttempt(resume.attempt);
           setTaskLevel(resume.taskLevel);setMode('solo');setPowerFor(null);
           setFeedbacks(null);setChallengeSuccess(false);setActivePin(null);setMenuOpen(false);open('');
@@ -912,8 +932,10 @@
         }catch{notify('無法儲存，請確認瀏覽器允許網站儲存資料。')}
       }
       function resetStudent(){
-        if(!confirm('清除這台瀏覽器的接線進度、代號、待匯入接線與成績？已下載的檔案和設計單不受影響。'))return;
+        if(!confirm((sync.count?'還有 '+sync.count+' 筆未同步，換人會一併刪除！':'')+'清除本機接線進度、代號、待匯入接線與成績？已送出或下載的紀錄和設計單不受影響。'))return;
+        uploader.clear();
         try{localStorage.removeItem(Lab.key);localStorage.removeItem('esp32-lab-attachment')}catch{}
+        setClassroom(linkClass);
         setStudent('');editCode('');setBook({history:[]});setResume(null);setRows([]);begin();
         setAppMode('sandbox');setActiveChallenge(null);setWorkspaceModules([]);setConnections([]);
         setFeedbacks(null);setChallengeSuccess(false);setActivePin(null);setPositions({});setMode('solo');
@@ -1126,7 +1148,7 @@
       useEffect(()=>{
         if(assigned){
           setAppMode(assigned.fault?'fault':'challenge');
-          if(resume?.task===assigned.id && resume.taskLevel===difficulty && !resume.stats?.finished)resumePractice();
+          if(resume?.task===assigned.id && resume.taskLevel===difficulty && (resume.classroom||'')===classroom && !resume.stats?.finished)resumePractice();
           else loadChallenge(assigned);
           setMode(difficulty==='guided'?'guide':'solo');
           setTaskLevel(difficulty);
@@ -1140,6 +1162,8 @@
           setMousePos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
         }
       };
+      const syncText=sync.count ? (sync.busy?'傳送中':sync.unnamed?'請套用代號':'待補送')+' · '+sync.count+' 筆'
+        : sync.last?'上次已同步 · '+taskName(sync.last):student?'通關自動上傳':'套用代號後自動上傳';
 
       const loadChallenge = (level,random=randomColorMode) => {
         const fromLink=assigned?.id===level.id;
@@ -1582,7 +1606,13 @@
                 <button onClick={identify} disabled={!codeInput.trim()||codeInput.trim()===student}>套用代號</button>
                 <button onClick={resetStudent}>清除接線紀錄 / 換人</button>
               </div>
-              <p className="muted">{saved?'進度和代號只存在這台瀏覽器。':'瀏覽器儲存失敗，離開前請下載成績。'}套用代號會一併更新本機目前代號的成績；共用電腦請先換人，避免混入上一位同學的紀錄。</p>
+              <p className="muted">{!saved?'瀏覽器儲存失敗，離開前請下載成績。':!Lab.server?'進度和代號只存在這台瀏覽器。':''}套用代號會更新本機成績；共用電腦請先換人。</p>
+              {(Lab.server||sync.count>0) && <div className="lab-actions">
+                <strong>{classroom||'未分班'} · {syncText}</strong>
+                {sync.count>0 && <button disabled={sync.busy||!Lab.server} onClick={uploader.flush}>立即補送</button>}
+                <p>{sync.issue}{sync.other>0 && '後端網址已變更，請老師恢復原後端網址補送或交回 JSON。'}
+                {Lab.server && '首次通關會將班級、代號、接線和練習統計送至 '+Lab.server+'。未署名成績會在套用代號後補送；已具名的上傳不會隨更名修改。'}</p>
+              </div>}
               {resume && <button onClick={resumePractice}>繼續上次練習 · {taskName(resume.task)}</button>}
               {workspaceModules.length>0 && <>
                 <h3>{title}　{Lab.difficulties[taskLevel]||'自選練習'}</h3>
@@ -1608,7 +1638,10 @@
           {resume && !workspaceModules.length && <div className="resume-bar"><button onClick={resumePractice}>繼續上次練習 · {taskName(resume.task)}</button>
             <button onClick={()=>open('record')}>換人 / 管理紀錄</button></div>}
 
-          <div className="wiring-note">
+          <div className={'wiring-note'+(Lab.server||sync.count?' with-sync':'')}>
+            {(Lab.server||sync.count>0) && <button className="underline font-bold mr-2" onClick={()=>open('record')} aria-live="polite">
+              {classroom||'未分班'} / {studentCode} · {syncText}{sync.volatile?' · 無法暫存，請勿關閉':''}
+            </button>}
             {taskLevel && <b>教師指定 · {Lab.difficulties[taskLevel]}　</b>}
             {viewError ? '無法啟動 3D，已保留接線並切回 2D。請確認網路與 WebGL 2 支援。' :
              '僅檢查畫面上的模擬接線。實作前請核對板型、腳位方向與電壓。'}

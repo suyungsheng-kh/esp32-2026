@@ -2,13 +2,14 @@
 
 給國中生使用的 ESP32 軟硬整合課程網站。課程以積木程式、實體接線、除錯與小組專題為主線，並提供 XML 作業的 AI 自評功能。
 
-> 本專案的課程頁是靜態 HTML；「學生自評」與「教師管理」連到共用 Flask 後端（Colab 或 Cloud Run）；其餘課程工具不需要啟動後端。
+> 本專案的課程頁是靜態 HTML；「學生自評」、「教師管理」與選用的「接線自動收件」連到共用 Flask 後端（Colab 或 Cloud Run）；其餘課程工具不需要啟動後端。
 
 ## 目錄
 
 - [課程流程與功能](#課程流程與功能)
 - [檔案說明](#檔案說明)
 - [快速開始](#快速開始)
+- [接線自動收件](#接線自動收件)
 - [15 分鐘設定檢查表](#15-分鐘設定檢查表首次啟用-ai-自評)
 - [發布靜態網站](#發布靜態網站)
 - [程式評測後端](#程式評測後端)
@@ -62,13 +63,13 @@
 | `index.html` | 前導課程、G/V/S 接線與安全闖關 | 否 |
 | `day-1.html`～`day-3.html` | 三天的教學頁與互動模擬 | 否 |
 | `day-n.html` | 雲端資料庫延伸課 | 否 |
-| [接線練習器](circuit.html) | 2D／3D 自由接線、10 個挑戰關、7 個故障關與模擬通電，實物對照、接線成績與教師派題 | 否 |
+| [接線練習器](circuit.html) | 2D／3D 自由接線、10 個挑戰關、7 個故障關與模擬通電，實物對照、接線成績與教師派題 | 本機練習否；自動收件是 |
 | `pre-power-check.html` | 上電前小組互相檢核卡 | 否 |
 | `debug-passport.html` | 除錯闖關護照與徽章 | 否 |
 | `daily-reflection.html` | 每日三分鐘回饋單；依 `?day=1`、`?day=2`、`?day=3` 切換 | 否 |
 | `project-design.html` | 專題設計單；由 Day 3 的浮動視窗載入，也可單獨開啟列印 | 否 |
 | `student.html` | 上傳 `.xml` 作品、取得 AI 自評結果 | **是** |
-| `teacher.html` | 教師登入、作業規則、XML 試評、成績查詢 | **是** |
+| `teacher.html` | 教師登入、作業規則、XML 試評、XML 成績與接線學習紀錄 | **是** |
 | `grader-settings.js` | 教師與學生共用的公開後端根網址 | 否 |
 | `XML_Grader/*.py` | Colab／Cloud Run 共用評分核心、API 與啟動器 | **是** |
 | `XMLGrader_Colab.ipynb` | 整合版 Colab 啟動檔；由共用後端自動產生 | **是** |
@@ -129,7 +130,21 @@
 
 參考照片按需從 [Keyestudio 模組教材](https://docs.keyestudio.com/projects/KS0399-KS0400-KS0401/en/latest/KS0399%2C0400%2C0401.html)、[LCD](https://docs.keyestudio.com/projects/KS0061A/en/latest/docs/KS0061A.html)、[土壤感測器](https://docs.keyestudio.com/projects/KS0576/en/latest/docs/2.KidsBlock/KidsBlock.html#soil-moisture-sensor)、[Adafruit 環形燈](https://www.adafruit.com/product/1643)、[微型伺服機](https://www.adafruit.com/product/169)、[防水探頭](https://www.adafruit.com/product/381) 與 [Probots 擴充板](https://probots.co.in/esp-32-wroom-devkitc-30pin-gpio-expansion-board-type-c-usb.html) 載入。圖片權利歸各來源所有，不包含在專案或匯出的成果圖中。來源無法連線時可重試、開啟來源或選用本機 JPG、PNG、WebP（12 MB 以下）；本機照片只在這次視窗使用，不上傳。
 
-**教師派題與收件**（不需要 XMLGrader、API 金鑰或登入）
+### 接線自動收件
+
+1. **更新後端**：使用新版 [XMLGrader_Colab.ipynb](XMLGrader_Colab.ipynb) 從頭執行，或重新部署 Cloud Run。沿用原本的教師密碼及儲存設定。檢查後端 `/api/health` 回應含 `"wiring": true`；舊後端即使版本號相同也需更新。首次設定依下方 15 分鐘檢查表操作。
+2. **連接網站**：在 [grader-settings.js](grader-settings.js) 填入 `serverUrl`（HTTPS 根網址），確認後端允許網站來源，發布更新後的靜態網站。留白只在本機練習，不自動補傳以前的歷史成績。請勿把密碼、金鑰或個資寫進派題網址。
+3. **教師派題**：在 [教師派題](circuit.html#teacher) 填班級（如 801）、關卡及難度，複製連結給學生，例如 [801 蜂鳴器](circuit.html?task=d1-2&level=guided&class=801#3d)。沒有班級的連結歸入「未分班」。
+4. **學生驗收**：在「學習紀錄」套用班內唯一代號。逐步教學完成後自動檢查；獨立練習按「檢查接線邏輯」或「模擬通電」，故障關須模擬通電通過。看到「已同步」即收件。未署名會先留在本機，套用代號後補送。已具名的待送或已送紀錄不會因改名而更新。
+5. **教師查看**：登入 [教師管理](teacher.html)，開啟「⑧ 接線學習紀錄」，依班級、關卡、代號篩選。登入時自動讀取，可手動更新或勾選每分鐘更新（分頁可見時）。Firestore 每次更新會讀取全部接線紀錄，使用後請登出。第 ⑦ 區仍只顯示 XML 自評。
+
+每次練習只送第一次成功的接線與當下統計，重送不重複計分，重開新練習才新增一筆。後端核對腳位後僅保存代號、班級、關卡、難度、線數、正確率、秒數、錯誤、提示、驗收次數、輔助狀態、紀錄識別碼及台灣收件時間。**不呼叫 Gemini**。只收通關，所以正確率為 100%；可參考錯誤與提示次數了解過程。未過關、沙盒及完整示範不送出。代號、班級和操作統計由學生端提供，無法驗證本人或列出未交名單。
+
+- 斷線時先保留在同一瀏覽器，恢復連線、重新開頁或每 30 秒重試，也可按「立即補送」。後端網址改變時不把舊成績送往新網址，請恢復原設定或用下方 JSON 備援。看到「待補送」時不要清除資料或換人。請使用同一分頁練習。
+- 未啟用 Firestore 時，成績在後端 SQLite；Colab 執行階段回收或 Cloud Run 更換執行個體可能遺失。長期使用請啟用 Firestore，預設集合為 `xmlgrader_submissions_wiring`。啟用後若寫入失敗，學生端會保留待補送。更換儲存方式不會搬移舊成績。
+- 上課前先用測試代號通關並在教師端核對。若尚無後端或需要交回未通過紀錄，可使用以下方式。
+
+**離線備援：教師派題與手動收件**（不需要 XMLGrader、API 金鑰或登入）
 
 1. 開啟[教師派題](https://suyungsheng-kh.github.io/esp32-2026/circuit.html#teacher)，選一般或故障關卡及難度。基礎從逐步教學開始、進階使用獨立練習、挑戰再加隨機線色。這是起始設定，不鎖定模式。
 2. 複製網址給學生，例如 [蜂鳴器引導練習](https://suyungsheng-kh.github.io/esp32-2026/circuit.html?task=d1-2&level=guided#3d)。學生開啟「學習紀錄」，輸入班級座號等代號後按「套用代號」。同一派題連結會接續未完成的同一題；已完成則開始新一次練習。
@@ -139,12 +154,12 @@
 
 **評量與儲存範圍**
 
-- 每次練習保留最後一次驗收，最多 100 筆。正確率按正確且未衝突的線數除以應接線數，四捨五入至整數；故障關必須通過模擬通電才算過關。自由沙盒不列入關卡成績。
+- 本機每次練習保留最後一次驗收，最多 100 筆。正確率按正確且未衝突的線數除以應接線數，四捨五入至整數；故障關必須通過模擬通電才算過關。自由沙盒不列入關卡成績。
 - 錯誤次數計入誤接嘗試和未通過的整組檢查；提示計入開啟示範、引導、重播及實物對照。用時為練習頁面可見的秒數，排除完整示範、工具視窗與完成後時間。這是可編輯的本機學習紀錄，非防作弊考試或雲端點名簿。
 - 進度包含模組、位置、線色、接線與練習計數。還原時不通電，不恢復按住狀態或感測讀值。請在同一瀏覽器和網站操作，避免多個分頁同時練習。停用或清除網站資料、無痕視窗關閉後可能無法保留資料。
 - 共用裝置請先交回成績，再按「清除接線紀錄 / 換人」。這會清除本機接線草稿、代號、成績與待匯入接線；護照和已匯入的專題內容請到各自頁面另外重設。
 
-自行架站時請將 `circuit.html`、`wiring-3d.css`、`wiring-3d.js`、`wiring-lab.js`、`debug-passport.html` 和 `project-design.html` 放在同一層。網頁沿用線上 React 等資源，切換 3D 時另載入 Three.js。若無法載入 Three.js 或裝置缺少 WebGL 2，頁面會保留已完成的接線並切回 2D。
+自行架站時請將 `circuit.html`、`grader-settings.js`、`wiring-3d.css`、`wiring-3d.js`、`wiring-lab.js`、`debug-passport.html` 和 `project-design.html` 放在同一層。網頁沿用線上 React 等資源，切換 3D 時另載入 Three.js。若無法載入 Three.js 或裝置缺少 WebGL 2，頁面會保留已完成的接線並切回 2D。
 
 ## 15 分鐘設定檢查表（首次啟用 AI 自評）
 
@@ -197,6 +212,7 @@ window.XMLGRADER_SETTINGS = Object.freeze({
 ### 12～15 分鐘｜教師登入與試評
 
 - [ ] 開啟首頁「教師管理」，輸入 `XMLGRADER_ADMIN_TOKEN` 的密碼登入。
+- [ ] 若使用接線自動收件，依[接線自動收件](#接線自動收件)用測試代號通關，確認教師端第 ⑧ 區出現一筆紀錄。
 - [ ] 確認畫面顯示「後端已設定 Gemini 金鑰」。
 - [ ] 修改或新增作業名稱、主題、配分規則，勾選「開放學生自評」，按「儲存設定」。
 - [ ] 用 `XML_Grader/esp32/` 或 `example.7z` 的 XML 做「單檔試評」。
@@ -224,6 +240,7 @@ window.XMLGRADER_SETTINGS = Object.freeze({
 
 ```text
 teacher.html ── 教師密碼 ──┐
+circuit.html ─ 班級／代號 ─┤  接線由後端核對，不送 Gemini
                           ├─ api_server.py ── xml_grader_core.py ── Gemini
 student.html ── XML／學號 ─┘                        └─ Firestore 或本機暫存
                      └─ Colab＋ngrok / Cloud Run
@@ -365,6 +382,8 @@ python XML_Grader/scripts/build_notebook.py
 ```
 
 離線測試使用模擬 Gemini 回應，不消耗 API 額度。涵蓋教師驗證、金鑰隔離、作業開放、正常評分、額度與服務失敗、真實分數紀錄，以及附帶的 XML 範例解析。
+
+瀏覽器整合測試：以 `.venv\Scripts\python.exe tests/preview_server.py` 啟動本機暫存後端，另開終端在已安裝 Playwright 與 Edge 的環境執行 `node tests/browser_wiring_sync.cjs`。使用模擬資料，不連正式資料庫。
 
 ## 安全注意事項
 

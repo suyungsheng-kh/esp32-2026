@@ -34,6 +34,7 @@ def reset_preview():
     with contextlib.closing(core._local_db()) as db:
         with db:
             db.execute("DELETE FROM submissions")
+            db.execute("DELETE FROM wiring_results")
     return {"ok": True}
 
 
@@ -62,7 +63,7 @@ def scenario(mode):
 
 @api.app.route("/<path:name>")
 def static_page(name):
-    if not name.endswith((".html", ".js")) or ".." in name or name.startswith("."):
+    if not name.endswith((".html", ".js", ".css")) or ".." in name or name.startswith("."):
         abort(404)
     return send_from_directory(ROOT, name)
 

@@ -105,5 +105,82 @@ function snapshot(title,modules,wires,view,student){
   });
   canvas.toBlob(blob=>{if(blob)download('ESP32-接線成果.png',blob)});
 }
-return {key,photo,read,save,blank,grade,rate,duration,download,exportReport,parseReport,csv,snapshot,difficulties};
+// Keep the outbox separate from the 100-row local report. A change of backend
+// must never silently transfer a previous teacher's class to a different URL.
+const server=(window.XMLGRADER_SETTINGS?.serverUrl||'').trim().replace(/\/+$/,'');
+const outbox=key+'-outbox';
+function createSync(update){
+  let pending=[],busy=false,issue='',volatile=false,last='',controller;
+  try{
+    const data=JSON.parse(localStorage.getItem(outbox));
+    if(Array.isArray(data))pending=data;
+  }catch{}
+  function status(){
+    const here=pending.filter(p=>p.server===server);
+    update({count:pending.length,other:pending.length-here.length,
+      unnamed:here.filter(p=>!p.data.student).length,busy,issue,volatile,last});
+  }
+  function persist(){
+    try{
+      if(pending.length)localStorage.setItem(outbox,JSON.stringify(pending));
+      else localStorage.removeItem(outbox);
+      volatile=false;
+    }catch{volatile=true}
+    status();
+  }
+  async function flush(){
+    if(busy||!server)return;
+    const batch=pending.filter(p=>p.server===server && p.data.student);
+    if(!batch.length)return;
+    busy=true;issue='';status();
+    for(const item of batch){
+      if(!pending.includes(item))break;
+      controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),25000);
+      try{
+        const res=await fetch(server+'/api/student/wiring',{
+          method:'POST',signal:controller.signal,redirect:'error',
+          headers:{'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},
+          body:JSON.stringify(item.data)
+        });
+        if(res.status===400 || res.status===413){issue='資料未通過驗證，請通知老師。';continue}
+        if(!res.ok)throw Error();
+        const reply=await res.json();
+        if(!reply.ok || reply.id!==item.data.id)throw Error();
+        if(!pending.includes(item))break;
+        pending=pending.filter(p=>p!==item);
+        last=item.data.task;
+        persist();
+      }catch{
+        if(pending.includes(item))issue='後端暫時無法接收，將自動重試。';
+        break;
+      }finally{clearTimeout(timer)}
+    }
+    busy=false;status();
+  }
+  return {
+    flush,
+    start(){
+      status();flush();
+      window.addEventListener('online',flush);
+      const timer=setInterval(flush,30000);
+      return ()=>{clearInterval(timer);window.removeEventListener('online',flush);controller?.abort()};
+    },
+    enqueue(row,classroom,wires){
+      const {task,level,seconds,errors,hints,checks,assisted}=row;
+      const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+      pending.push({server,data:{id,student:row.student==='未署名'?'':row.student,classroom,task,level,
+        seconds,errors,hints,checks,assisted,wires:wires.map(c=>[c.moduleId,c.modulePin,c.shieldPin])}});
+      persist();flush();
+    },
+    identify(code){
+      for(const p of pending)if(p.server===server && !p.data.student)p.data.student=code;
+      persist();flush();
+    },
+    clear(){
+      controller?.abort();pending=[];last='';issue='';persist();
+    }
+  };
+}
+return {server,createSync,key,photo,read,save,blank,grade,rate,duration,download,exportReport,parseReport,csv,snapshot,difficulties};
 })();

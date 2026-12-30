@@ -63,7 +63,7 @@ def safe_error(error):
 @app.route("/")
 @app.route("/api/health")
 def health():
-    return jsonify(ok=True, version=SERVER_VERSION, service="XMLGrader",
+    return jsonify(ok=True, version=SERVER_VERSION, service="XMLGrader", wiring=True,
                    teacher_auth=True, storage="firestore" if core.FIREBASE["enabled"] else "local")
 
 
@@ -146,6 +146,30 @@ def teacher_suggest_rules():
 @app.route("/api/teacher/submissions")
 def teacher_submissions():
     return jsonify(core.list_submissions())
+
+
+@app.route("/api/student/wiring", methods=["POST"])
+def student_wiring():
+    if not os.environ.get("XMLGRADER_ADMIN_TOKEN", "").strip():
+        return jsonify(ok=False, error="尚未設定教師管理密碼。"), 503
+    if request.content_length is None or request.content_length > 8192:
+        return jsonify(ok=False, error="接線資料長度不符。"), 413
+    try:
+        rec = core.validate_wiring(request.get_json(silent=True))
+    except ValueError:
+        return jsonify(ok=False, error="請核對代號、關卡與接線。"), 400
+    try:
+        core.record_wiring(rec)
+    except Exception as exc:
+        app.logger.error("Wiring write failed (%s)", type(exc).__name__)
+        return jsonify(ok=False, error="成績儲存失敗，請稍後重試。"), 503
+    return jsonify(ok=True, id=rec["id"])
+
+
+@app.route("/api/teacher/wiring")
+def teacher_wiring():
+    return jsonify(ok=True, records=core.list_wiring(),
+                   storage="firestore" if core.FIREBASE["enabled"] else "local")
 
 
 @app.route("/api/student/config")

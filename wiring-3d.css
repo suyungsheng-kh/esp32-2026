@@ -105,7 +105,7 @@
 @media(max-height:520px){
  .in-3d .bench {min-height:320px}
  .in-3d .wiring-body main {overflow-y:auto}
- .wiring-note,.bench-help {display:none}
+ .wiring-note:not(.with-sync),.bench-help {display:none}
  .wiring-app header>div:first-child {width:auto}
  .wiring-app header a {display:none}
  .wiring-app header {padding:2px 6px}

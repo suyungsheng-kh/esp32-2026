@@ -20,7 +20,7 @@
   .card{background:var(--card);border-radius:14px;padding:18px 20px;margin-bottom:16px;
         box-shadow:0 2px 8px rgba(0,0,0,.05)}
   label{display:block;font-size:.85rem;font-weight:600;margin:10px 0 4px}
-  input[type=text],input[type=password],input[type=number],select,textarea{
+  input[type=text],input[type=search],input[type=password],input[type=number],select,textarea{
     width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;
     font-size:.9rem;font-family:inherit;background:#fbfcfd}
   textarea{resize:vertical}
@@ -53,6 +53,10 @@
   details summary{cursor:pointer;font-weight:700;font-size:.9rem;margin:6px 0}
   @media(max-width:640px){body{padding:12px}.card{padding:14px}}
 .course-nav{background:#0f172a;color:#fff;padding:16px 24px;display:flex;gap:20px;justify-content:space-between}.course-nav a{color:#fbbf24;text-decoration:none;font-weight:700}.wrap{padding:24px 16px}.table-scroll{overflow:auto}.status,.hint{overflow-wrap:anywhere}.status.notice{color:#a16207}input:focus,textarea:focus,select:focus{outline:2px solid #fbbf24;outline-offset:2px}
+  .wire-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+  #wireTable{max-height:55vh;white-space:nowrap;margin-top:10px}
+  #liveWiring{width:auto}
+  #wiring{scroll-margin-top:15px}
 </style>
 </head>
 <body>
@@ -71,6 +75,7 @@
       <button class="btn-primary" onclick="login()">登入</button><button class="btn-ghost" onclick="logout()">登出</button>
       <button class="btn-ghost" onclick="autoDetect()">🔄 重新偵測</button>
       <button class="btn-ghost" onclick="loadConfig()">📥 載入現有設定</button>
+      <a href="#wiring">查看接線學習紀錄 ↓</a>
     </div>
     <div class="status" id="connStatus"></div>
   </div>
@@ -174,6 +179,22 @@
     <div class="status" id="subStatus"></div>
     <div id="subTable" class="table-scroll"></div>
   </div>
+  <div class="card" id="wiring">
+    <h2>⑧ 接線學習紀錄</h2>
+    <div class="hint">登入後直接讀取全班通關成績。每次練習只收首次通過；未通過者不列入人數。時間為後端收件時間（台灣）。</div>
+    <div class="btnbar">
+      <button class="btn-primary" onclick="loadWiring()">更新接線紀錄</button>
+      <label><input type="checkbox" id="liveWiring"> 每分鐘更新（本頁可見時）</label>
+    </div>
+    <div class="wire-filters">
+      <label>班級<select id="wireClass"><option value="">全部班級</option></select></label>
+      <label>關卡<select id="wireTask"><option value="">全部關卡</option></select></label>
+      <label>學生代號<input id="wireStudent" type="search" placeholder="搜尋代號"></label>
+    </div>
+    <div id="wireStatus" class="status" role="status">請先登入教師帳號。</div>
+    <strong id="wireSummary"></strong>
+    <div class="table-scroll" id="wireTable"></div>
+  </div>
 </div>
 
 <script src="grader-settings.js"></script>
@@ -197,6 +218,73 @@ function setLight(state,text){
 
 // 自動偵測伺服器連線；輸入教師密碼後才載入設定。
 let _autoLoaded = false;
+let wiringRows=[],wireGeneration=0,readingWiring=false;
+function clearWiring(){
+  wireGeneration++;
+  readingWiring=false;
+  wiringRows=[];
+  $('liveWiring').checked=false;
+  $('wireClass').length=$('wireTask').length=1;
+  $('wireStudent').value='';
+  $('wireTable').replaceChildren();
+  $('wireSummary').textContent='';
+  setStatus('wireStatus','請先登入教師帳號。');
+}
+$('adminToken').addEventListener('input',()=>{ _autoLoaded=false;clearWiring(); $('subTable').replaceChildren(); });
+function renderWiring(){
+  const group=$('wireClass').value,task=$('wireTask').value;
+  const search=$('wireStudent').value.trim().toLowerCase();
+  const rows=wiringRows.filter(r=>(!group||r.classroom===group)&&(!task||r.task===task)&&r.student.toLowerCase().includes(search));
+  const count=new Set(rows.map(r=>JSON.stringify([r.classroom,r.student]))).size;
+  const solo=rows.filter(r=>!r.assisted).length;
+  $('wireSummary').textContent=count+' 人通關 · '+rows.length+' 次完成 · '+solo+' 次未用輔助';
+  const table=document.createElement('table');
+  const head=table.createTHead().insertRow();
+  for(const name of ['班級','學生代號','關卡','難度','正確率','秒數','錯誤','提示','驗收','輔助','收件時間']){
+    head.appendChild(document.createElement('th')).textContent=name;
+  }
+  const body=table.createTBody();
+  for(const r of rows){
+    const tr=body.insertRow();
+    const level={guided:'基礎',solo:'進階',expert:'挑戰'}[r.level]||'自選';
+    for(const value of [r.classroom,r.student,r.task+' '+r.title,level,r.score+'% ('+r.total+' 線)',r.seconds,
+                        r.errors,r.hints,r.checks,r.assisted?'有':'無',r.created_at]){
+      tr.insertCell().textContent=value;
+    }
+  }
+  $('wireTable').replaceChildren(rows.length?table:'目前沒有符合條件的通關紀錄。');
+}
+for(const id of ['wireClass','wireTask','wireStudent'])$(id).addEventListener('input',renderWiring);
+function wireOptions(id,entries){
+  const el=$(id),selected=el.value;
+  el.length=1;
+  for(const [key,label] of [...entries].sort())el.add(new Option(label,key));
+  if(entries.has(selected))el.value=selected;
+}
+async function loadWiring(){
+  if(!_autoLoaded||!$('adminToken').value){setStatus('wireStatus','請先在上方登入教師帳號。','err');return}
+  if(readingWiring)return;
+  const generation=wireGeneration;
+  readingWiring=true;
+  setStatus('wireStatus','讀取接線紀錄中…','busy');
+  try{
+    const res=await fetch(base()+'/api/teacher/wiring',{headers:headers(),signal:AbortSignal.timeout(45000)});
+    if(generation!==wireGeneration)return;
+    if(res.status===401||res.status===503){_autoLoaded=false;clearWiring();setStatus('wireStatus','無法驗證教師身分，請重新登入。','err');return}
+    if(res.status===404){setStatus('wireStatus','請更新 XMLGrader 後端以啟用接線紀錄。','notice');return}
+    const data=await res.json();
+    if(generation!==wireGeneration)return;
+    if(!res.ok||!data.ok)throw Error();
+    wiringRows=data.records.map(r=>({...r,classroom:r.classroom||'未分班'}));
+    wireOptions('wireClass',new Map(wiringRows.map(r=>[r.classroom,r.classroom])));
+    wireOptions('wireTask',new Map(wiringRows.map(r=>[r.task,r.task+' '+r.title])));
+    renderWiring();
+    setStatus('wireStatus',(data.storage==='local'?'伺服器本機儲存（Colab 重啟可能遺失）':'Firestore')+' · 更新於 '+new Date().toLocaleTimeString(),'ok');
+  }catch{
+    if(generation===wireGeneration)setStatus('wireStatus','讀取失敗，畫面尚未更新，請檢查後端並重試。','err');
+  }finally{if(generation===wireGeneration)readingWiring=false}
+}
+setInterval(()=>{if(!document.hidden && $('liveWiring').checked && _autoLoaded)loadWiring()},60000);
 async function autoDetect(){
   if(!SERVER_URL){ setLight('off','請先依 README 設定後端網址。'); return; }
   setLight('wait','偵測連線中…');
@@ -214,7 +302,7 @@ async function autoDetect(){
   }catch(e){ setLight('off','🔴 未連線（請確認後端已啟動與網址正確）'); }
 }
 async function login(){ _autoLoaded=false; await loadConfig(); }
-function logout(){ $('adminToken').value=''; _autoLoaded=false; window.rubrics=[blankRubric()]; window.curRubric=0; refreshRubricSelect(); loadRubricIntoFields(0); $('subTable').replaceChildren(); $('testResult').style.display='none'; setStatus('connStatus','已登出。'); }
+function logout(){ clearWiring(); $('adminToken').value=''; _autoLoaded=false; window.rubrics=[blankRubric()]; window.curRubric=0; refreshRubricSelect(); loadRubricIntoFields(0); $('subTable').replaceChildren(); $('testResult').style.display='none'; setStatus('connStatus','已登出。'); }
 autoDetect();
 setInterval(autoDetect, 20000);  // 每 20 秒自動重新偵測（不會再重複載入設定）
 
@@ -291,13 +379,16 @@ async function loadConfig(){
   if(!SERVER_URL){ setStatus('connStatus','請先依 README 設定後端網址。','err'); return; }
   if(!$('adminToken').value){ setStatus('connStatus','請輸入教師管理密碼後登入。','err'); return; }
   setStatus('connStatus','載入設定中...','busy');
+  const generation=wireGeneration;
   try{
     const r = await fetch(base()+'/api/teacher/config',{headers:headers()});
     const j = await r.json();
+    if(generation!==wireGeneration)return;
     if(!j.ok){ setStatus('connStatus','❌ '+(j.error||'載入失敗'),'err'); return; }
     const c = j.config;
     // 後端只回傳是否已有金鑰，不回填私密值。
     _autoLoaded=true;
+    loadWiring();
     $('keyStatus').textContent=c.has_api_key?'✅ 後端已設定 Gemini 金鑰。':'⚠️ 後端尚未設定 Gemini 金鑰，請依 README 設定 Secrets。';
     // 若儲存的模型不在清單中（例如舊的無效名稱），先補進選單再選取，避免下拉變空白
     if(c.model_name){

@@ -924,6 +924,7 @@ CONFIG_PATH = os.environ.get("XMLGRADER_CONFIG_PATH", os.path.join(os.path.dirna
 
 import urllib.request
 import urllib.error
+import urllib.parse
 
 TW_TZ = datetime.timezone(datetime.timedelta(hours=8))
 
@@ -1055,7 +1056,121 @@ def _local_db():
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     db = sqlite3.connect(path, timeout=20)
     db.execute("CREATE TABLE IF NOT EXISTS submissions (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS wiring_results (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
     return db
+
+
+# Keep these rules aligned with circuit.html: only completed challenge/fault
+# circuits are accepted. The student does not supply a score or a task title.
+_WIRING_TASKS = {
+    "d1-1": ("神奇開關", "btn_g led_g btn_y led_y btn_r led_r"),
+    "d1-2": ("蜂鳴器發聲", "buzzer"),
+    "d2-1": ("可調亮度的燈", "potentiometer lcd1602_i2c led_rgb"),
+    "d2-2": ("智慧路燈", "photoresistor lcd1602_i2c led_rgb"),
+    "d2-3": ("停車場閘門", "lcd1602_i2c ultrasonic servo"),
+    "d2-4": ("炫麗特效", "ws2812"),
+    "d3-1": ("氣象台", "dht lcd1602_i2c"),
+    "d3-2": ("泥土醫生", "soil lcd1602_i2c"),
+    "d3-3": ("水溫計", "water_temp lcd1602_i2c"),
+    "d3-4": ("風暴製造機", "relay lcd1602_i2c"),
+    "fault-1": ("燈不亮", "led_g"),
+    "fault-2": ("蜂鳴器無聲", "buzzer"),
+    "fault-3": ("電源警報", "led_r"),
+    "fault-4": ("螢幕空白", "lcd1602_i2c"),
+    "fault-5": ("測距失效", "ultrasonic"),
+    "fault-6": ("訊號衝突", "led_g led_y"),
+    "fault-7": ("魔王關", "lcd1602_i2c ultrasonic servo"),
+}
+_SIGNALS = {
+    "btn_g": {"OUT": 33}, "btn_y": {"OUT": 34}, "btn_r": {"OUT": 35},
+    "led_g": {"SIG": 16}, "led_y": {"SIG": 17}, "led_r": {"SIG": 18},
+    "buzzer": {"IO": 13}, "potentiometer": {"OUT": 32}, "photoresistor": {"AO": 33},
+    "led_rgb": {"R": 25, "G": 26, "B": 27}, "ultrasonic": {"Trig": 19, "Echo": 23},
+    "servo": {"SIG": 32}, "ws2812": {"DIN": 4}, "dht": {"DATA": 33},
+    "soil": {"AO": 34}, "water_temp": {"DATA": 13}, "relay": {"IN": 14},
+}
+
+
+def _wiring_targets(modules):
+    for i, mod in enumerate(modules.split()):
+        instance = f"{mod}_c{i}"
+        if mod == "lcd1602_i2c":
+            for pin, dest in (("SCL", "22"), ("SDA", "21"), ("VCC", "V"), ("GND", "G")):
+                yield (instance, pin), {"I2C_1_" + dest}
+            continue
+        signals = _SIGNALS[mod]
+        for pin, gpio in signals.items():
+            yield (instance, pin), {f"IO{gpio}_S"}
+        rows = {f"IO{gpio}" for gpio in signals.values()} | {"I2C_1"}
+        yield (instance, "GND"), {row + "_G" for row in rows} | {"GND_L_S"}
+        if mod != "led_rgb":
+            yield (instance, "VCC"), {row + "_V" for row in rows}
+
+
+def validate_wiring(data):
+    keys = {"id", "student", "classroom", "task", "level", "seconds", "errors",
+            "checks", "hints", "assisted", "wires"}
+    if not isinstance(data, dict) or set(data) != keys:
+        raise ValueError
+    for name in ("id", "student", "classroom", "task", "level"):
+        value = data[name]
+        if not isinstance(value, str) or len(value) > 40 or not value.isprintable() or value != value.strip():
+            raise ValueError
+    if (not re.fullmatch("[0-9a-f]{32}", data["id"]) or data["student"] in ("", "未署名")
+            or data["task"] not in _WIRING_TASKS or data["level"] not in ("", "guided", "solo", "expert")
+            or type(data["assisted"]) is not bool):
+        raise ValueError
+    for name in ("seconds", "errors", "checks", "hints"):
+        if type(data[name]) is not int or not (int(name == "checks") <= data[name] <= 10000000):
+            raise ValueError
+    title, modules = _WIRING_TASKS[data["task"]]
+    targets = dict(_wiring_targets(modules))
+    wires = data["wires"]
+    if not isinstance(wires, list) or len(wires) != len(targets):
+        raise ValueError
+    used = set()
+    for wire in wires:
+        if not isinstance(wire, list) or len(wire) != 3 or not all(isinstance(s, str) for s in wire):
+            raise ValueError
+        instance, pin, dest = wire
+        if dest in used or dest not in targets.pop((instance, pin), ()):
+            raise ValueError
+        used.add(dest)
+    return {**{k: data[k] for k in keys - {"wires"}}, "title": title, "total": len(wires),
+            "score": 100, "created_at": _now_str()}
+
+
+def _wiring_url():
+    return f"{_fs_docs_base()}/{FIREBASE['submissions_collection']}_wiring"
+
+
+def record_wiring(rec):
+    # Immutable attempt IDs make retries after a lost response safe. A failed
+    # Firestore write must remain queued on the client, not in a transient VM.
+    if FIREBASE.get("enabled"):
+        try:
+            _fs_http("POST", _wiring_url() + "?documentId=" + rec["id"], {"fields": _to_fs_fields(rec)})
+        except urllib.error.HTTPError as exc:
+            if exc.code != 409:
+                raise
+        return
+    with contextlib.closing(_local_db()) as db, db:
+        db.execute("INSERT INTO wiring_results VALUES (?, ?) ON CONFLICT(id) DO NOTHING",
+                   (rec["id"], json.dumps(rec, ensure_ascii=False)))
+
+
+def list_wiring():
+    if not FIREBASE.get("enabled"):
+        with contextlib.closing(_local_db()) as db:
+            return [json.loads(r[0]) for r in db.execute("SELECT payload FROM wiring_results ORDER BY rowid DESC")]
+    rows = []
+    query = {"pageSize": 300}
+    while True:
+        page = _fs_http("GET", _wiring_url() + "?" + urllib.parse.urlencode(query))
+        rows.extend(_from_fs_fields(doc["fields"]) for doc in page.get("documents", []))
+        if not page.get("nextPageToken"):
+            return sorted(rows, key=lambda r: r["created_at"], reverse=True)
+        query["pageToken"] = page["nextPageToken"]
 
 
 def _record_local_submission(rec):
